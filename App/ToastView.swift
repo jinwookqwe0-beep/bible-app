@@ -33,14 +33,14 @@ final class ToastView: UIView {
     }
 
     private init(_ text: String, undo: (() -> Void)?) {
-        label = TextStyle.strong16.label(text, color: Theme.ink)
+        label = TextStyle.strong16.label(text, color: Theme.ink, zoom: Theme.scale)
         super.init(frame: .zero)
         ShadowView.lift(self, radius: 25, color: Theme.float, dy: 8, blur: 28, strength: 0.2, near: 0.1)
         addSubview(label)
         if let undo {
             let b = UIButton(type: .system)
             b.setTitle("되돌리기", for: .normal)
-            b.titleLabel?.font = TextStyle.strong.font()
+            b.titleLabel?.font = TextStyle.strong.font(Theme.scale)
             b.tintColor = Theme.accent
             b.addAction(UIAction { [weak self] _ in undo(); self?.dismiss() }, for: .touchUpInside)
             addSubview(b)

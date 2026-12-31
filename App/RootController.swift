@@ -7,7 +7,7 @@ final class RootController: UIViewController {
     let bar = TabBarView(frame: .zero)
     private let screens: [UIViewController]
     private let note = BubbleView(frame: .zero)
-    private(set) var tab = Tab.plan
+    private(set) var currentTab = Tab.plan
     private(set) var barHidden = false
     private(set) var sheet: SheetView?
     private var toldStoreProblem = false
@@ -27,7 +27,7 @@ final class RootController: UIViewController {
             addChild(screen)
             screen.view.frame = view.bounds
             screen.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            screen.view.isHidden = i != tab.rawValue
+            screen.view.isHidden = i != currentTab.rawValue
             view.addSubview(screen.view)
             screen.didMove(toParent: self)
         }
@@ -65,10 +65,10 @@ final class RootController: UIViewController {
 
     func select(_ next: Tab) {
         note.isHidden = true
-        guard next != tab else { return }
-        screens[tab.rawValue].view.isHidden = true
+        guard next != currentTab else { return }
+        screens[currentTab.rawValue].view.isHidden = true
         screens[next.rawValue].view.isHidden = false
-        tab = next
+        currentTab = next
         bar.select(next, animated: true)
         UIAccessibility.post(notification: .screenChanged, argument: nil)
     }
@@ -108,7 +108,7 @@ final class TitleController: UIViewController {
     private let label: UILabel
 
     init(_ title: String) {
-        label = TextStyle.big.label(title, color: Theme.ink)
+        label = TextStyle.big.label(title, color: Theme.ink, zoom: Theme.scale)
         label.accessibilityTraits = .header
         super.init(nibName: nil, bundle: nil)
     }

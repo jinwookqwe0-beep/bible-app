@@ -48,8 +48,9 @@ final class RoundButton: PressButton {
 /// 긴 단추(시안 button). 알약 모양.
 final class LongButton: PressButton {
     convenience init(_ title: String, background: UIColor = Theme.fill, foreground: UIColor = Theme.onFill,
-                     icon: Icon? = nil, style: TextStyle = .button, zoom: CGFloat = 1) {
+                     icon: Icon? = nil, style: TextStyle = .button) {
         self.init(frame: .zero)
+        let zoom = Theme.scale
         var c = UIButton.Configuration.plain()
         c.title = title
         c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {

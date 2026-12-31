@@ -133,7 +133,7 @@ final class Demo {
         check(model.store != nil, "기록 폴더를 못 엶")
         switch scene {
         case "parts", "idle", "read", "tab-plan": break
-        case "tab-memo": press(root.bar, label: "메모"); await wait(0.6); check(root.tab == .memo, "메모 탭이 안 열림")
+        case "tab-memo": press(root.bar, label: "메모"); await wait(0.6); check(root.currentTab == .memo, "메모 탭이 안 열림")
         case "bar-hidden": root.setBarHidden(true); await wait(0.6)
         case "before": await scrollTo(verse: 7, screenY: 200)      // picked와 겹쳐 볼 고르기 전 화면
         case "picked": await picked()
@@ -333,7 +333,7 @@ final class Demo {
         for (label, tab) in [("메모", Tab.memo), ("성경", .bible), ("통독", .plan), ("성경", .bible)] {
             press(root.bar, label: label)
             await wait(0.4)
-            check(root.tab == tab, "\(label) 탭이 안 바뀜")
+            check(root.currentTab == tab, "\(label) 탭이 안 바뀜")
         }
         if case .loading = model.textState {} else { check(false, "읽는 중이 아닐 때 눌렀음") }
         await waitForText()

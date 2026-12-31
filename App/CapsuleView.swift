@@ -17,7 +17,7 @@ final class CapsuleView: UIView {
         filled.clipsToBounds = true
         for label in [colored, white] {
             label.text = abbr
-            label.font = ((abbr?.count ?? 0) > 1 ? TextStyle.abbr2 : TextStyle.abbr).font()
+            label.font = ((abbr?.count ?? 0) > 1 ? TextStyle.abbr2 : TextStyle.abbr).font(Theme.scale)
             label.textAlignment = .center
         }
         colored.textColor = Theme.toneInk(tone)

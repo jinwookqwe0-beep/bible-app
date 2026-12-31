@@ -35,7 +35,7 @@ final class SegmentsView: UIControl {
 
     private func style() {
         for (i, b) in buttons.enumerated() {
-            b.titleLabel?.font = (i == selectedIndex ? TextStyle.strong : TextStyle.text).font()
+            b.titleLabel?.font = (i == selectedIndex ? TextStyle.strong : TextStyle.text).font(Theme.scale)
             b.accessibilityTraits = i == selectedIndex ? [.button, .selected] : .button
         }
     }
