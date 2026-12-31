@@ -164,8 +164,8 @@ final class HeadView: UIView {
     var planTitle: String? { now.info?.header?.title }
 
     private func applyBlend() {
-        // 앞 제목이 먼저 옅어지고 새 제목이 뒤따라 나타난다(겹쳐 비치지 않게)
-        let out = max(0, 1 - blend * 2), into = max(0, blend * 2 - 1)
+        // 앞 제목이 옅어지는 동안 새 제목이 겹쳐 나타난다(시안 움직임.py top)
+        let out = 1 - blend, into = blend
         for (content, alpha) in [(now, out), (other, into)] {
             content.chapter.alpha = alpha
             content.plan.alpha = alpha
