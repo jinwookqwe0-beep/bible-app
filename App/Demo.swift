@@ -90,6 +90,7 @@ final class Demo {
         check(reader.store != nil, "기록 폴더를 못 엶")
         switch scene {
         case "read": break
+        case "before": await scrollTo(verse: 7, screenY: 200)      // picked와 겹쳐 볼 고르기 전 화면
         case "picked": await picked()
         case "painted": await painted()
         case "memo": await memo()

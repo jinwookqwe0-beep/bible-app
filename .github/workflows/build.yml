@@ -22,7 +22,7 @@ env:
 jobs:
   build:
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
 
@@ -89,6 +89,7 @@ jobs:
       - name: Boot simulator and install
         id: boot
         if: ${{ !cancelled() }}
+        timeout-minutes: 10
         run: |
           # 화면 자판이 뜨게 부팅 전에 설정(안 먹으면 앱의 자판 검사가 실패로 알려 준다)
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false || true
@@ -110,12 +111,16 @@ jobs:
       - name: Screenshots and recordings
         id: demo
         if: ${{ !cancelled() }}
+        timeout-minutes: 25
         run: |
           mkdir -p out
           fail=0
           run() { bash ci/demo.sh "$@" || fail=1; }
           run shot  light        read      -theme light
           run shot  dark         read      -theme dark
+          run shot  before       before
+          run shot  before-dark  before    -theme dark
+          run shot  before-big   before    -scale 1.42
           run shot  picked       picked
           run shot  picked-dark  picked    -theme dark
           run shot  painted      painted
@@ -128,6 +133,15 @@ jobs:
           run video pick-video   picked    -delay 4
           run video memo-video   memo      -delay 4
           exit $fail
+
+      - name: Frames from recordings
+        id: frames
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: |
+          for f in out/*.mov; do
+            if [ -f "$f" ]; then xcrun swift ci/frames.swift "$f" "out/frames/$(basename "$f" .mov)"; fi
+          done
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -142,7 +156,7 @@ jobs:
           RESULTS: >-
             xcode=${{ steps.xcode.outcome }} test=${{ steps.test.outcome }} project=${{ steps.project.outcome }}
             ipa=${{ steps.ipa.outcome }} simbuild=${{ steps.simbuild.outcome }} boot=${{ steps.boot.outcome }}
-            demo=${{ steps.demo.outcome }}
+            demo=${{ steps.demo.outcome }} frames=${{ steps.frames.outcome }}
         run: |
           fail=0
           for r in $RESULTS; do
