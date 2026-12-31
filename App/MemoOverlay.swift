@@ -156,13 +156,15 @@ final class MemoOverlay: UIView {
         if Theme.reduceMotion {
             Motion.calm.run { self.alpha = 1 }
         } else if fresh && startY != nil {
-            Motion.brisk.run { self.card.alpha = 1 }                  // 떠오름
+            // 방금 0으로 둔 값에서 시작해야 해서 .beginFromCurrentState를 쓰지 않는다(쓰면 화면의 옛 값 1에서 시작한다)
+            UIView.animate(withDuration: Motion.brisk.duration, delay: 0, options: .allowUserInteraction,
+                           animations: { self.card.alpha = 1 })       // 떠오름
             Motion.calm.run(delay: 0.12) {                            // 창이 올라와 카드를 받는다
                 self.sheet.transform = .identity
                 self.card.transform = .identity
                 self.dim.alpha = 0.28
             }
-            UIView.animate(withDuration: 0.1, delay: 0.38, options: [.beginFromCurrentState, .allowUserInteraction],
+            UIView.animate(withDuration: 0.1, delay: 0.38, options: .allowUserInteraction,
                            animations: { self.header.alpha = 1 })     // 머리글은 카드가 지나간 뒤에
             let shadow = CAKeyframeAnimation(keyPath: "shadowOpacity")
             shadow.values = [0, 0.22, 0.22, 0]
