@@ -512,6 +512,39 @@ do {
     check(verseMarks(book: 8, chapter: 1, records: r) == [3: [.line, .memo]], "메모는 마지막 절, 지운 것은 없음")
 }
 
+// MARK: 권 묶음, 지어낸 본문
+do {
+    let abbr = "창 출 레 민 신 수 삿 룻 삼상 삼하 왕상 왕하 대상 대하 스 느 에 욥 시 잠 전 아 사 렘 애 겔 단 호 욜 암 옵 욘 미 나 합 습 학 슥 말 마 막 눅 요 행 롬 고전 고후 갈 엡 빌 골 살전 살후 딤전 딤후 딛 몬 히 약 벧전 벧후 요일 요이 요삼 유 계"
+    check(Canon.books.map(\.short).joined(separator: " ") == abbr, "줄임 이름이 시안과 같음")
+    check(Canon.groups.map(\.count).reduce(0, +) == 66, "묶음의 권 수")
+    check(Canon.group(of: 1).tone == .ochre && Canon.group(of: 8).name == "역사서" && Canon.group(of: 66).name == "예언서", "권의 묶음")
+    check(Canon.title(ChapterRef(8, 1)) == "룻기 1장" && Canon.title(ChapterRef(19, 23)) == "시편 23편", "장과 편")
+
+    let data = DemoText.data()
+    check(data == DemoText.data(), "지어낸 글은 늘 같음")
+    let t = must { try Scripture(data: data) }
+    check(t.credit == DemoText.credit && t.warnings.isEmpty && t.missing.isEmpty, "지어낸 글 검사 통과")
+    check(t.noneCount == 1 && t.groupedCount == 1, "없음과 상동 하나씩")
+    check(t.verse(DemoText.noneVerse)?.kind == VerseKind.none && t.verse(DemoText.sameVerse)?.kind == .grouped(with: 12), "없음, 상동 자리")
+    check(t.chapter(ChapterRef(19, 119))?.verses.count == 176 && t.chapter(ChapterRef(19, 23))?.title != nil, "시편 119편과 표제")
+    check(t.chapter(ChapterRef(8, 1))?.verses.count == 22 && t.chapter(ChapterRef(1, 12))?.verses.count == 20, "시안과 같은 절 수")
+    check(t.chapter(ChapterRef(8, 1))?.verses.prefix(20).map(\.text) == DemoText.opening, "룻기 1장 앞 20절")
+    check(t.search(DemoText.word).verses == DemoText.wordPlaces.sorted(), "찾는 낱말 15곳: \(t.search(DemoText.word).verses.count)")
+    check(DemoText.wordPlaces.count == 15, "15곳")
+    check((t.verse(DemoText.longVerse)?.text.count ?? 0) > 200, "아주 긴 절")
+    // 저장소 밖에 뽑아 진짜 본문과 겹치는지 본다
+    if let path = ProcessInfo.processInfo.environment["DEMO_DUMP"] {
+        let all = t.books.joined().flatMap { [$0.title ?? ""] + $0.verses.map(\.text) }.joined(separator: " ")
+        must { try all.write(toFile: path, atomically: true, encoding: .utf8) }
+    }
+
+    let width: (String, PieceKind) -> Double = { s, k in k == .number ? Double(s.count) * 6 : s == " " ? 5 : Double(s.count) * 10 }
+    let v = [(number: 1, text: "가나"), (number: 2, text: "상동")]
+    let apart = Flow(verses: v, width: 400, metrics: ReadMetrics(), measure: width)
+    let tight = Flow(verses: v, width: 400, metrics: ReadMetrics(), tight: [2], measure: width)
+    check(apart.numbers[1].x - tight.numbers[1].x == 8, "상동은 앞 절에 붙음")
+}
+
 // MARK: 진짜 본문 (바깥 경로)
 let realPath = ProcessInfo.processInfo.environment["BIBLE_JSON"]
 if let path = realPath {

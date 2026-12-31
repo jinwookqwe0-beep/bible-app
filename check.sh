@@ -6,7 +6,7 @@ set -e
 cd "$(dirname "$0")"
 T=${SWIFT_CHECK:-$HOME/swift-check}
 OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT
-SRC="Core/*.swift Tests/main.swift"
+SRC="Core/*.swift App/DemoText.swift Tests/main.swift"   # DemoText는 Foundation만 쓴다
 OPT=; ARG=; if [ -n "$PERF" ]; then OPT=-O; ARG=--perf; fi
 ( . "$T/env.sh"
   swiftc --version 2>/dev/null | head -1

@@ -50,7 +50,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           mkdir -p out
-          xcrun swiftc -swift-version 5 Core/*.swift Tests/main.swift -o "$RUNNER_TEMP/coretest" 2>&1 | tee out/test-build.log
+          xcrun swiftc -swift-version 5 Core/*.swift App/DemoText.swift Tests/main.swift -o "$RUNNER_TEMP/coretest" 2>&1 | tee out/test-build.log
           "$RUNNER_TEMP/coretest" 2>&1 | tee out/test.log
 
       - name: Generate Xcode project

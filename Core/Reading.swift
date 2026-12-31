@@ -32,7 +32,7 @@ struct Flow {
     var lineCount = 1
 
     init(verses: [(number: Int, text: String)], width: Double, metrics m: ReadMetrics,
-         marks: [Int: Set<MarkKind>] = [:], measure: (String, PieceKind) -> Double) {
+         marks: [Int: Set<MarkKind>] = [:], tight: Set<Int> = [], measure: (String, PieceKind) -> Double) {
         let space = measure(" ", .body)
         var x = 0.0, line = 0
         func newLine() { x = 0; line += 1 }
@@ -53,7 +53,8 @@ struct Flow {
             for (j, word) in words.enumerated() {
                 let w = measure(word, .body)
                 let numberWidth = measure(String(n), .number) + m.numGap * m.zoom
-                var pre = j == 0 ? numberWidth + (x > 0 ? m.gap * m.zoom : 0) : 0
+                // tight("상동")은 앞 절에 묶어 보이게 절 사이를 벌리지 않는다
+                var pre = j == 0 ? numberWidth + (x > 0 && !tight.contains(n) ? m.gap * m.zoom : 0) : 0
                 if x > 0 && x + pre + w > width {
                     newLine()
                     pre = j == 0 ? numberWidth : 0

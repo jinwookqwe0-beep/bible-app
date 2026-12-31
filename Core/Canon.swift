@@ -3,7 +3,13 @@ import Foundation
 /// 66권 1,189장의 고정 표. 통독과 기록 자리는 본문 파일이 아니라 이 표를 따른다.
 struct Book {
     let number: Int, name: String, short: String, chapters: Int
+    var unit: String { number == 19 ? "편" : "장" }
 }
+
+/// 성경 묶음의 색. 값은 화면(Theme)에 있다.
+enum Tone: String, CaseIterable { case ochre, teal, clay, navy, sage, plum, umber }
+
+struct BookGroup { let name: String, count: Int, tone: Tone }
 
 /// 장 자리 (권 1~66, 장)
 struct ChapterRef: Hashable, Comparable {
@@ -49,6 +55,24 @@ enum Canon {
     """.split(separator: ",").enumerated().map { i, row in
         let f = row.split(separator: " ")
         return Book(number: i + 1, name: String(f[0]), short: String(f[1]), chapters: Int(f[2])!)
+    }
+
+    static let groups: [BookGroup] = [
+        BookGroup(name: "율법서", count: 5, tone: .ochre), BookGroup(name: "역사서", count: 12, tone: .teal),
+        BookGroup(name: "시가서", count: 5, tone: .clay), BookGroup(name: "대선지서", count: 5, tone: .navy),
+        BookGroup(name: "소선지서", count: 12, tone: .sage), BookGroup(name: "복음서", count: 4, tone: .plum),
+        BookGroup(name: "사도행전", count: 1, tone: .teal), BookGroup(name: "바울 서신", count: 13, tone: .umber),
+        BookGroup(name: "공동 서신", count: 8, tone: .clay), BookGroup(name: "예언서", count: 1, tone: .navy),
+    ]
+
+    private static let groupOfBook: [BookGroup] = groups.flatMap { g in Array(repeating: g, count: g.count) }
+
+    static func group(of book: Int) -> BookGroup { groupOfBook[book - 1] }
+
+    /// "룻기 1장", "시편 23편"
+    static func title(_ c: ChapterRef) -> String {
+        let b = books[c.book - 1]
+        return "\(b.name) \(c.chapter)\(b.unit)"
     }
 
     /// 성경 순서의 모든 장
