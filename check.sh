@@ -12,7 +12,10 @@ OPT=; ARG=; if [ -n "$PERF" ]; then OPT=-O; ARG=--perf; fi
   swiftc --version 2>/dev/null | head -1
   swiftc -swift-version 5 $OPT $SRC -o "$(cygpath -w "$OUT/test.exe")"
   if [ -n "$1" ]; then export BIBLE_JSON="$(cygpath -w "$1")"; fi
-  "$OUT/test.exe" $ARG )
+  "$OUT/test.exe" $ARG
+  # 화면 코드(UIKit)는 여기서 컴파일되지 않아 문법만 본다
+  for f in App/*.swift; do swiftc -frontend -parse -swift-version 5 "$f" || exit 1; done
+  echo "App 문법 검사 통과: $(ls App/*.swift | wc -l)개" )
 if [ -z "$PERF" ]; then
   ( . "$T/env.sh"; . "$T/sdk62.sh"
     swift-frontend.exe -typecheck -sdk "$SDKROOT" -swift-version 5 -module-name m $SRC

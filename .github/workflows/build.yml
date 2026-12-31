@@ -1,0 +1,152 @@
+# 손으로 누를 때만 도는 맥 시험 빌드. 비밀 정보는 쓰지 않는다.
+# 앞 단계가 실패해도 뒤 단계는 돌고 결과물은 올린다. 하나라도 실패하면 전체가 실패다.
+name: Build Test App
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash     # -eo pipefail
+
+env:
+  BUNDLE: dev.bibleapp.reader
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select newest Xcode
+        id: xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
+          xcodebuild -version
+          mkdir -p out
+
+      # 참고용: 앱 소스 전부를 한 번에 검사해 오류를 모은다. 판정은 아래 xcodebuild가 한다.
+      - name: Type-check all sources at once
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          mkdir -p out
+          xcrun swiftc -typecheck -parse-as-library -swift-version 5 \
+            -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+            -target "$(uname -m)-apple-ios17.0-simulator" \
+            App/*.swift Core/*.swift 2>&1 | tee out/typecheck.log
+
+      - name: Core tests
+        id: test
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p out
+          xcrun swiftc -swift-version 5 Core/*.swift Tests/main.swift -o "$RUNNER_TEMP/coretest" 2>&1 | tee out/test-build.log
+          "$RUNNER_TEMP/coretest" 2>&1 | tee out/test.log
+
+      - name: Generate Xcode project
+        id: project
+        if: ${{ !cancelled() }}
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build unsigned IPA
+        id: ipa
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p out
+          xcodebuild -project Bible.xcodeproj -target Bible \
+            -configuration Release -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            SYMROOT="$PWD/build-device" OBJROOT="$PWD/build-device/obj" build 2>&1 | tee out/build-device.log
+          APP=build-device/Release-iphoneos/Bible.app
+          codesign -f -s - "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry out/Bible.ipa Payload
+
+      - name: Build for simulator
+        id: simbuild
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p out
+          xcodebuild -project Bible.xcodeproj -target Bible \
+            -configuration Release -sdk iphonesimulator \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO \
+            SYMROOT="$PWD/build-sim" OBJROOT="$PWD/build-sim/obj" build 2>&1 | tee out/build-sim.log
+
+      - name: Boot simulator and install
+        id: boot
+        if: ${{ !cancelled() }}
+        run: |
+          # 화면 자판이 뜨게 부팅 전에 설정(안 먹으면 앱의 자판 검사가 실패로 알려 준다)
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false || true
+          LIST=$(xcrun simctl list devices available || xcrun simctl list devices)
+          UDID=
+          # 402x874 화면(시안 크기)을 먼저 찾는다
+          for name in 'iPhone 16 Pro (' 'iPhone 17 Pro (' 'iPhone 17 (' 'iPhone '; do
+            UDID=$(printf '%s\n' "$LIST" | grep -F "    $name" | grep -v unavailable | tail -1 \
+              | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}' || true)
+            if [ -n "$UDID" ]; then break; fi
+          done
+          test -n "$UDID"
+          printf '%s\n' "$LIST" | grep -F "$UDID" | tee out/device.txt
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b || sleep 90
+          xcrun simctl install "$UDID" build-sim/Release-iphonesimulator/Bible.app
+
+      - name: Screenshots and recordings
+        id: demo
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p out
+          fail=0
+          run() { bash ci/demo.sh "$@" || fail=1; }
+          run shot  light        read      -theme light
+          run shot  dark         read      -theme dark
+          run shot  picked       picked
+          run shot  picked-dark  picked    -theme dark
+          run shot  painted      painted
+          run shot  memo         memo
+          run shot  memo-plain   memo      -memo plain
+          run shot  big          picked    -scale 1.42
+          run shot  big-memo     memo      -scale 1.42
+          run shot  reduce       memo      -reduceMotion 1
+          run shot  interrupt    interrupt
+          run video pick-video   picked    -delay 4
+          run video memo-video   memo      -delay 4
+          exit $fail
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bible-test
+          path: out/
+          retention-days: 7
+
+      - name: Verdict
+        if: always()
+        env:
+          RESULTS: >-
+            xcode=${{ steps.xcode.outcome }} test=${{ steps.test.outcome }} project=${{ steps.project.outcome }}
+            ipa=${{ steps.ipa.outcome }} simbuild=${{ steps.simbuild.outcome }} boot=${{ steps.boot.outcome }}
+            demo=${{ steps.demo.outcome }}
+        run: |
+          fail=0
+          for r in $RESULTS; do
+            echo "$r"
+            case $r in *=success) ;; *) fail=1 ;; esac
+          done
+          exit $fail

@@ -468,6 +468,50 @@ do {
     check(m.memos.count == 1 && m == g.records.merged(with: f.records) && m.merged(with: g.records) == m, "같은 글은 하나")
 }
 
+// MARK: 읽는 화면의 순수 계산
+do {
+    // 글자 하나 10, 빈칸 5, 번호 글자 6
+    let width: (String, PieceKind) -> Double = { s, k in k == .number ? Double(s.count) * 6 : s == " " ? 5 : Double(s.count) * 10 }
+    let m = ReadMetrics()
+    let verses = [(number: 1, text: "가나 다라"), (number: 2, text: "마바 사아자"), (number: 3, text: "차")]
+    let f = Flow(verses: verses, width: 90, metrics: m, measure: width)
+    check(f.numbers.map(\.line) == [0, 1, 2] && f.lineCount == 3, "줄 나눔")
+    check(f.words.map(\.x) == [9.5, 34.5, 9.5, 34.5, 9.5], "번호 뒤 3.5")
+    check(f.words.allSatisfy { $0.x + width($0.text, .body) <= 90 }, "폭 안")
+    check(f.spans[1] == [Flow.Span(line: 0, x0: 0, x1: 54.5)], "절 조각")
+    check(Flow(verses: verses, width: 90, metrics: m, measure: width).words == f.words, "같은 입력 같은 배치")
+
+    let wide = Flow(verses: verses, width: 400, metrics: m, measure: width)
+    check(wide.lineCount == 1 && wide.numbers[1].x == 54.5 + 5 + 8, "절 사이 8")
+    check(wide.joined(1, in: [1, 2])[0].x1 == wide.spans[2]![0].x0, "이어진 칠은 사이를 메움")
+    check(wide.joined(1, in: [1, 3]) == wide.spans[1]!, "떨어진 절은 안 메움")
+
+    let marked = Flow(verses: verses, width: 400, metrics: m, marks: [1: [.memo, .line], 2: []], measure: width)
+    check(marked.tails[1]!.marks == [.line, .memo] && marked.tails.count == 1, "말풍선이 먼저")
+    check(marked.numbers[1].x == wide.numbers[1].x + m.tailWidth(2), "표시는 줄 자리를 차지")
+    check(marked.joined(1, in: [1, 2]) == marked.spans[1]!, "표시가 있으면 안 메움")
+    let t = marked.tails[1]!
+    check(marked.hit(x: t.x + 9, y: -6, metrics: m) == .mark(1, .line) && marked.hit(x: t.x + 39, y: -6, metrics: m) == .mark(1, .memo), "표시 누르기")
+
+    check(f.hit(x: 20, y: -5, metrics: m) == .verse(1) && f.hit(x: 20, y: 29, metrics: m) == .verse(2), "절 누르기")
+    check(f.hit(x: 20, y: 10.1, metrics: m) == .verse(1) && f.hit(x: 20, y: 10.3, metrics: m) == .verse(2), "줄 사이에 틈 없음")
+    check(f.hit(x: 99, y: -5, metrics: m) == nil && f.hit(x: 20, y: 500, metrics: m) == nil, "빈 곳")
+
+    let long = Flow(verses: [(number: 1, text: "가나다라마바사아자차카타파하")], width: 60, metrics: m, measure: width)
+    check(long.words.count > 1 && long.words.map(\.text).joined() == "가나다라마바사아자차카타파하", "긴 낱말은 글자 단위")
+    check(long.words.allSatisfy { $0.x + width($0.text, .body) <= 60 }, "긴 낱말 폭 안")
+
+    var sel = VerseSelection()
+    for n in [5, 2, 4, 7] { sel.toggle(n) }
+    check(sel.label(chapter: 1) == "1:2, 4–5, 7", "고른 절 이름")
+    sel.toggle(4); check(sel.sorted == [2, 5, 7], "다시 누르면 빠짐")
+
+    var r = Records()
+    r.lines["8.1.3"] = Line(at: 1, off: false, text: "줄"); r.lines["8.1.4"] = Line(at: 1, off: true, text: "지움")
+    r.memos["m"] = Memo(at: 1, off: false, created: 1, text: "메", verses: [Ref(8, 1, 1), Ref(8, 1, 3)], rev: "r", history: [])
+    check(verseMarks(book: 8, chapter: 1, records: r) == [3: [.line, .memo]], "메모는 마지막 절, 지운 것은 없음")
+}
+
 // MARK: 진짜 본문 (바깥 경로)
 let realPath = ProcessInfo.processInfo.environment["BIBLE_JSON"]
 if let path = realPath {

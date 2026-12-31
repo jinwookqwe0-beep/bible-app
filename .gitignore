@@ -4,3 +4,9 @@ build/
 본문/
 개역*.json
 bible*.json
+build-device/
+build-sim/
+out/
+*.xcodeproj/
+App/Info.plist
+Payload/

@@ -1,0 +1,260 @@
+import UIKit
+
+/// 읽는 화면 하나. 진짜 누르기와 시연의 누르기가 같은 함수(tapText)를 지난다.
+final class ReaderController: UIViewController, UITextViewDelegate {
+    let scroll = UIScrollView()
+    let page = PageView(frame: .zero)
+    private let underline = UnderlineView(frame: .zero)
+    private let topBar = UIView()
+    private let fade = CAGradientLayer()
+    private let headLabel = UILabel()
+    let tray = TrayView(frame: .zero)
+    let memo = MemoOverlay(frame: .zero)
+    let bubble = UILabel()
+    private let haptic = UIImpactFeedbackGenerator(style: .light)
+
+    private(set) var store: Store?
+    private(set) var selection = VerseSelection()
+    private var memoID: String?
+    private var memoRefs: [Ref] = []
+    private var saveWork: DispatchWorkItem?
+    private var builtFor = CGSize.zero
+    private let demo: Bool
+    /// "-memo plain"이면 카드 없이 창이 올라온다
+    private let lift = Launch.value("-memo") != "plain"
+
+    init(demo: Bool) {
+        self.demo = demo
+        super.init(nibName: nil, bundle: nil)
+        let folder = demo
+            ? FileManager.default.temporaryDirectory.appendingPathComponent("demo-\(UUID().uuidString)")
+            : FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("records")
+        store = try? Store(folder: folder)     // 못 열면 저장하지 않는다(빈 상태로 덮어쓰지 않게)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = Theme.bg
+        scroll.contentInsetAdjustmentBehavior = .never     // 자판·메뉴가 본문을 밀지 않는다
+        scroll.alwaysBounceVertical = true
+        scroll.addSubview(page)
+        scroll.addSubview(underline)
+        page.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
+        page.onActivate = { [weak self] n in self?.toggle(n) }
+
+        topBar.backgroundColor = Theme.bg
+        topBar.isUserInteractionEnabled = false
+        headLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        headLabel.textColor = Theme.sub
+        headLabel.textAlignment = .center
+        headLabel.text = Sample.title
+
+        bubble.numberOfLines = 0
+        bubble.font = .systemFont(ofSize: 16, weight: .medium)
+        bubble.textColor = Theme.ink
+        bubble.backgroundColor = Theme.float
+        bubble.textAlignment = .center
+        bubble.layer.cornerRadius = 18
+        bubble.layer.borderWidth = 0.5
+        bubble.layer.borderColor = UIColor.systemGray3.cgColor
+        bubble.clipsToBounds = true
+        bubble.isHidden = true
+        tray.isHidden = true
+
+        view.addSubview(scroll)
+        view.layer.addSublayer(fade)
+        view.addSubview(topBar)
+        view.addSubview(headLabel)
+        view.addSubview(bubble)
+        view.addSubview(tray)
+        view.addSubview(memo)
+        tray.translatesAutoresizingMaskIntoConstraints = false     // 높이는 안의 단추가 정한다
+        NSLayoutConstraint.activate([
+            tray.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
+            tray.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
+            tray.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -28),
+        ])
+
+        tray.closeButton.addAction(UIAction { [weak self] _ in self?.clearSelection() }, for: .touchUpInside)
+        tray.paintButton.addAction(UIAction { [weak self] _ in self?.paint() }, for: .touchUpInside)
+        tray.memoButton.addAction(UIAction { [weak self] _ in self?.newMemo() }, for: .touchUpInside)
+        memo.textView.delegate = self
+        memo.onClose = { [weak self] in self?.memoClosed() }
+
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) {
+            (self: ReaderController, _: UITraitCollection) in
+            self.builtFor = .zero
+            self.view.setNeedsLayout()
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let safe = view.safeAreaInsets, size = view.bounds.size
+        scroll.frame = view.bounds
+        memo.frame = view.bounds
+        topBar.frame = CGRect(x: 0, y: 0, width: size.width, height: safe.top + 24)
+        headLabel.frame = CGRect(x: 0, y: safe.top + 3, width: size.width, height: 18)
+        fade.frame = CGRect(x: 0, y: safe.top + 24, width: size.width, height: 22)
+        fade.colors = [Theme.bg, Theme.bg.withAlphaComponent(0)].map { $0.resolvedColor(with: traitCollection).cgColor }
+        if size != builtFor && size.width > 0 {
+            builtFor = size
+            rebuild()
+        }
+    }
+
+    /// 기록에서 칠과 표시를 읽어 다시 배치하고 그린다
+    func rebuild() {
+        let records = store?.records ?? Records()
+        page.marks = verseMarks(book: Sample.book, chapter: Sample.chapter, records: records)
+        page.highlighted = Set((store?.highlighted ?? []).filter { $0.book == Sample.book && $0.chapter == Sample.chapter }.map(\.verse))
+        page.rebuild(width: view.bounds.width, safeTop: view.safeAreaInsets.top)
+        scroll.contentSize = page.frame.size
+        underline.update(page)
+    }
+
+    // MARK: 누르기
+
+    @objc private func tapped(_ g: UITapGestureRecognizer) { tapText(atScreen: g.location(in: nil)) }
+
+    func tapText(atScreen point: CGPoint) {
+        bubble.isHidden = true
+        switch page.hit(page.convert(point, from: nil)) {
+        case .verse(let n): toggle(n)
+        case .mark(let n, .line): showLine(n)
+        case .mark(let n, .memo): openMemo(at: n)
+        case nil: break
+        }
+    }
+
+    private func toggle(_ n: Int) {
+        selection.toggle(n)
+        haptic.impactOccurred()
+        applySelection()
+    }
+
+    func clearSelection() {
+        selection.clear()
+        applySelection()
+    }
+
+    private func refs(_ verses: [Int]) -> [Ref] { verses.map { Ref(Sample.book, Sample.chapter, $0) } }
+
+    private func applySelection() {
+        UIView.transition(with: page, duration: Theme.reduceMotion ? 0.15 : Motion.brisk.duration,
+                          options: [.transitionCrossDissolve, .allowUserInteraction, .beginFromCurrentState],
+                          animations: {
+            self.page.selected = self.selection.verses
+            self.page.setNeedsDisplay()
+            self.page.layer.displayIfNeeded()
+        })
+        underline.update(page)
+        if selection.isEmpty { return hideTray() }
+
+        let allPainted = selection.verses.isSubset(of: page.highlighted)
+        let hasLine = refs(selection.sorted).contains { store?.line($0) != nil }
+        tray.show(title: "샘터 " + selection.label(chapter: Sample.chapter), painted: allPainted, hasLine: hasLine)
+        tray.isUserInteractionEnabled = true
+        let wasHidden = tray.isHidden
+        tray.isHidden = false
+        view.layoutIfNeeded()
+        if wasHidden {
+            UIView.performWithoutAnimation {
+                if Theme.reduceMotion { tray.alpha = 0 } else { tray.transform = CGAffineTransform(translationX: 0, y: 220) }
+            }
+        }
+        Motion.calm.run { self.tray.transform = .identity; self.tray.alpha = 1 }
+    }
+
+    private func hideTray() {
+        guard !tray.isHidden else { return }
+        tray.isUserInteractionEnabled = false
+        Motion.brisk.run({
+            if Theme.reduceMotion { self.tray.alpha = 0 } else { self.tray.transform = CGAffineTransform(translationX: 0, y: 260) }
+        }, done: { finished in
+            if finished && !self.tray.isUserInteractionEnabled { self.tray.isHidden = true }
+        })
+    }
+
+    private func paint() {
+        let chosen = refs(selection.sorted)
+        do {
+            if selection.verses.isSubset(of: page.highlighted) { try store?.erase(chosen) } else { try store?.paint(chosen) }
+        } catch { return showNote("저장하지 못했어요") }
+        selection.clear()
+        rebuild()           // 칠을 지우면 한 줄 말풍선도 사라져 다시 배치한다
+        applySelection()
+    }
+
+    private func showNote(_ text: String, below y: CGFloat? = nil) {
+        bubble.text = text
+        let width = view.bounds.width - 52
+        let height = bubble.sizeThatFits(CGSize(width: width - 36, height: 1000)).height + 28
+        bubble.frame = CGRect(x: 26, y: y ?? view.safeAreaInsets.top + 60, width: width, height: height)
+        bubble.isHidden = false
+    }
+
+    private func showLine(_ n: Int) {
+        guard let text = store?.line(refs([n])[0]), let p = page.point(ofMark: .line, verse: n) else { return }
+        showNote(text, below: page.convert(p, to: view).y + 18)
+    }
+
+    // MARK: 메모
+
+    private var verseText: [Int: String] { Dictionary(uniqueKeysWithValues: page.verses.map { ($0.number, $0.text) }) }
+
+    private func newMemo() {
+        let chosen = selection.sorted
+        guard let first = chosen.first, store != nil else { return }
+        memoID = nil
+        memoRefs = refs(chosen)
+        let startY = page.point(ofVerse: first).map { page.convert($0, to: view).y - 18 }
+        memo.open(title: "샘터 " + selection.label(chapter: Sample.chapter),
+                  verseText: chosen.compactMap { verseText[$0] }.joined(separator: " "),
+                  memo: "", startY: lift ? startY : nil, keyboard: true)
+        hideTray()
+    }
+
+    /// 쪽지를 누름: 그 절에 걸린 가장 최근 메모. 자판 없이 연다.
+    private func openMemo(at n: Int) {
+        let found = store?.records.memos.filter { !$0.value.off && $0.value.verses.contains(refs([n])[0]) }
+            .max { $0.value.at < $1.value.at }
+        guard let (id, m) = found.map({ ($0.key, $0.value) }) else { return }
+        memoID = id
+        memoRefs = m.verses
+        var picked = VerseSelection()
+        m.verses.forEach { picked.toggle($0.verse) }
+        memo.open(title: "샘터 " + picked.label(chapter: Sample.chapter),
+                  verseText: m.verses.compactMap { verseText[$0.verse] }.joined(separator: " "),
+                  memo: m.text, startY: nil, keyboard: false)
+    }
+
+    /// 쓰는 대로 저장하되 잠깐 모아서
+    func textViewDidChange(_ textView: UITextView) {
+        saveWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.saveMemo() }
+        saveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    private func saveMemo() {
+        do {
+            if let id = memoID { try store?.editMemo(id, text: memo.textView.text) }
+            else { memoID = try store?.addMemo(memoRefs, memo.textView.text) }
+        } catch { showNote("메모를 저장하지 못했어요") }
+    }
+
+    private func memoClosed() {
+        saveWork?.cancel()
+        saveMemo()
+        // 다 비운 메모는 지운 것으로(되돌릴 수 있게 남는다)
+        if let id = memoID, memo.textView.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            try? store?.setMemo(id, deleted: true)
+        }
+        memoID = nil
+        selection.clear()
+        rebuild()
+        applySelection()
+    }
+}

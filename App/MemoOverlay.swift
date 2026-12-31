@@ -1,0 +1,198 @@
+import UIKit
+
+/// 메모 창. 아이폰 기본 창이 아니라 같은 화면 위의 덮개다(카드가 본문에서 창으로 이어지게).
+final class MemoOverlay: UIView {
+    private let dim = UIView()
+    private let sheet = UIView()
+    private let header = UIView()
+    private let titleLabel = UILabel()
+    let doneButton = UIButton(type: .system)
+    let textView = UITextView()
+    let card = UIView()                 // 본문에서 떠올라 창의 성경 글 칸이 된다. 처음부터 끝까지 이 뷰 하나
+    private let quote = UILabel()
+    private var cardHeight: CGFloat = 115
+    private var textTop: NSLayoutConstraint!
+    private var keyboardWork: DispatchWorkItem?
+    private(set) var isOpen = false
+    var onClose: (() -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isHidden = true
+        accessibilityViewIsModal = true
+
+        dim.backgroundColor = .black
+        dim.alpha = 0
+        sheet.backgroundColor = Theme.bg
+        sheet.layer.cornerRadius = 30
+        sheet.layer.cornerCurve = .continuous
+        sheet.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        let grabber = UIView()
+        grabber.backgroundColor = Theme.bar
+        grabber.layer.cornerRadius = 2.5
+        titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
+        titleLabel.textColor = Theme.ink
+        doneButton.setTitle("완료", for: .normal)
+        doneButton.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
+        doneButton.tintColor = Theme.accent
+        doneButton.addAction(UIAction { [weak self] _ in self?.close() }, for: .touchUpInside)
+        textView.backgroundColor = .clear
+        textView.textContainerInset = UIEdgeInsets(top: 0, left: 0, bottom: 8, right: 0)
+        textView.accessibilityLabel = "메모"
+
+        card.backgroundColor = Theme.panel
+        card.layer.cornerRadius = 20
+        card.layer.cornerCurve = .continuous
+        card.layer.shadowColor = UIColor.black.cgColor
+        card.layer.shadowRadius = 17
+        card.layer.shadowOffset = CGSize(width: 0, height: 10)
+        card.isUserInteractionEnabled = false
+        quote.numberOfLines = 3
+        card.addSubview(quote)
+
+        for v in [dim, sheet] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+        for v in [grabber, header, textView] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false; sheet.addSubview(v) }
+        for v in [titleLabel, doneButton] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false; header.addSubview(v) }
+        addSubview(card)
+
+        textTop = textView.topAnchor.constraint(equalTo: sheet.topAnchor, constant: 70 + cardHeight + 16)
+        NSLayoutConstraint.activate([
+            dim.topAnchor.constraint(equalTo: topAnchor), dim.bottomAnchor.constraint(equalTo: bottomAnchor),
+            dim.leadingAnchor.constraint(equalTo: leadingAnchor), dim.trailingAnchor.constraint(equalTo: trailingAnchor),
+            sheet.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor), sheet.bottomAnchor.constraint(equalTo: bottomAnchor),
+            sheet.leadingAnchor.constraint(equalTo: leadingAnchor), sheet.trailingAnchor.constraint(equalTo: trailingAnchor),
+            grabber.topAnchor.constraint(equalTo: sheet.topAnchor, constant: 8),
+            grabber.centerXAnchor.constraint(equalTo: sheet.centerXAnchor),
+            grabber.widthAnchor.constraint(equalToConstant: 36), grabber.heightAnchor.constraint(equalToConstant: 5),
+            header.topAnchor.constraint(equalTo: sheet.topAnchor, constant: 18),
+            header.leadingAnchor.constraint(equalTo: sheet.leadingAnchor), header.trailingAnchor.constraint(equalTo: sheet.trailingAnchor),
+            header.heightAnchor.constraint(equalToConstant: 44),
+            titleLabel.centerXAnchor.constraint(equalTo: header.centerXAnchor), titleLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            doneButton.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -24),
+            doneButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            doneButton.heightAnchor.constraint(equalToConstant: 44),
+            textTop,
+            textView.leadingAnchor.constraint(equalTo: sheet.leadingAnchor, constant: 21),
+            textView.trailingAnchor.constraint(equalTo: sheet.trailingAnchor, constant: -21),
+            // 자판이 올라와도 쓰는 칸이 가리지 않는다
+            textView.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private static func paragraph(_ lineHeight: CGFloat, _ mode: NSLineBreakMode) -> NSParagraphStyle {
+        let p = NSMutableParagraphStyle()
+        p.minimumLineHeight = lineHeight
+        p.maximumLineHeight = lineHeight
+        p.lineBreakMode = mode
+        p.lineBreakStrategy = .hangulWordPriority
+        return p
+    }
+
+    /// startY: 카드가 떠오를 자리(고른 첫 줄). nil이면 카드 없이 창과 함께 올라온다(대신할 방법).
+    func open(title: String, verseText: String, memo: String, startY: CGFloat?, keyboard: Bool) {
+        let z = Theme.scale
+        titleLabel.text = title
+        quote.attributedText = NSAttributedString(string: verseText, attributes: [
+            .font: Theme.maru(17 * z), .foregroundColor: Theme.ink,
+            .paragraphStyle: Self.paragraph(29 * z, .byTruncatingTail),
+        ])
+        let writing: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 17 * z), .foregroundColor: Theme.ink,
+            .paragraphStyle: Self.paragraph(28 * z, .byWordWrapping),
+        ]
+        textView.attributedText = NSAttributedString(string: memo, attributes: writing)
+        textView.typingAttributes = writing
+        textView.tintColor = Theme.accent
+
+        let fresh = isHidden
+        isOpen = true
+        isHidden = false
+        let width = bounds.width - 40
+        let textHeight = quote.sizeThatFits(CGSize(width: width - 36, height: .greatestFiniteMagnitude)).height
+        cardHeight = textHeight + 28
+        textTop.constant = 70 + cardHeight + 16
+        layoutIfNeeded()
+        let sheetTop = safeAreaInsets.top
+        let down = CGAffineTransform(translationX: 0, y: bounds.height - sheetTop)
+        let finalY = sheetTop + 70
+
+        if fresh {
+            UIView.performWithoutAnimation {
+                card.transform = .identity
+                card.frame = CGRect(x: 20, y: finalY, width: width, height: cardHeight)
+                quote.frame = CGRect(x: 18, y: 14, width: width - 36, height: textHeight)
+                if Theme.reduceMotion {
+                    alpha = 0
+                    sheet.transform = .identity
+                    dim.alpha = 0.28
+                    header.alpha = 1
+                    card.alpha = 1
+                } else {
+                    alpha = 1
+                    sheet.transform = down
+                    dim.alpha = 0
+                    header.alpha = startY == nil ? 1 : 0
+                    card.alpha = startY == nil ? 1 : 0
+                    card.transform = startY.map { (y: CGFloat) -> CGAffineTransform in
+                        let clamped = min(max(y, sheetTop + 20), bounds.height - cardHeight - 40)
+                        return CGAffineTransform(translationX: 0, y: clamped - finalY)
+                    } ?? down
+                }
+            }
+        }
+
+        if Theme.reduceMotion {
+            Motion.calm.run { self.alpha = 1 }
+        } else if startY != nil {
+            Motion.brisk.run { self.card.alpha = 1 }                  // 떠오름
+            Motion.calm.run(delay: 0.12) {                            // 창이 올라와 카드를 받는다
+                self.sheet.transform = .identity
+                self.card.transform = .identity
+                self.dim.alpha = 0.28
+            }
+            UIView.animate(withDuration: 0.1, delay: 0.38, options: [.beginFromCurrentState, .allowUserInteraction],
+                           animations: { self.header.alpha = 1 })     // 머리글은 카드가 지나간 뒤에
+            let shadow = CAKeyframeAnimation(keyPath: "shadowOpacity")
+            shadow.values = [0, 0.22, 0.22, 0]
+            shadow.keyTimes = [0, 0.3, 0.6, 1]
+            shadow.duration = 0.6
+            card.layer.add(shadow, forKey: "lift")
+        } else {
+            Motion.calm.run {
+                self.sheet.transform = .identity
+                self.card.transform = .identity
+                self.dim.alpha = 0.28
+                self.header.alpha = 1
+                self.card.alpha = 1
+            }
+        }
+
+        keyboardWork?.cancel()
+        if keyboard {
+            let work = DispatchWorkItem { [weak self] in _ = self?.textView.becomeFirstResponder() }
+            keyboardWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+        }
+    }
+
+    func close() {
+        guard isOpen else { return }
+        isOpen = false
+        keyboardWork?.cancel()          // 닫은 뒤에 자판이 뒤늦게 뜨지 않게
+        textView.resignFirstResponder()
+        onClose?()
+        let down = CGAffineTransform(translationX: 0, y: bounds.height - safeAreaInsets.top)
+        Motion.calm.run({
+            if Theme.reduceMotion {
+                self.alpha = 0
+            } else {
+                self.sheet.transform = down
+                self.card.transform = down
+                self.dim.alpha = 0
+            }
+        }, done: { finished in
+            if finished && !self.isOpen { self.isHidden = true }
+        })
+    }
+}
