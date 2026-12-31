@@ -169,7 +169,7 @@ final class Demo {
         // 9·10절은 세 줄이 넘는다. 카드 = 세 줄 + 위아래 14
         let card = reader.memo.card.bounds.height
         check(abs(card - (28 + 87 * Theme.scale)) < 10, "성경 글 카드가 세 줄이 아님(높이 \(Int(card)))")
-        reader.memo.textView.insertText("멀리서 온 아이에게 먼저 건넨 물 한 바가지.")
+        reader.memo.textView.insertText("멀리서 온 아이에게 먼저 건넨 물 한 바가지. 기다린 시간이 길수록 목마름이 깊어진다는 말을 오래 생각했다. 나누어 마신 물이 마을을 바꾸었다.")
         await wait(1)
         checkKeyboard()
         check(reader.store?.records.memos.count == 1, "메모가 저장되지 않음")

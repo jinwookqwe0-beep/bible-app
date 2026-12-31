@@ -94,6 +94,7 @@ final class MemoOverlay: UIView {
         let z = Theme.scale
         titleLabel.text = title
         // UIKit은 고정한 줄 높이의 남는 자리를 글 위에 몰아 준다. 반만큼 올려 가운데 둔다
+        // 쓰는 칸(UITextView)은 baselineOffset이 줄마다 쌓여, 글이 아니라 칸을 올린다
         let quoteFont = Theme.maru(17 * z), writingFont = UIFont.systemFont(ofSize: 17 * z)
         quote.attributedText = NSAttributedString(string: verseText, attributes: [
             .font: quoteFont, .foregroundColor: Theme.ink, .baselineOffset: (29 * z - quoteFont.lineHeight) / 2,
@@ -101,7 +102,7 @@ final class MemoOverlay: UIView {
         ])
         quote.lineBreakMode = .byTruncatingTail    // 문단 모양에 넣으면 한 줄로 잘린다
         let writing: [NSAttributedString.Key: Any] = [
-            .font: writingFont, .foregroundColor: Theme.ink, .baselineOffset: (28 * z - writingFont.lineHeight) / 2,
+            .font: writingFont, .foregroundColor: Theme.ink,
             .paragraphStyle: Self.paragraph(28 * z, .byWordWrapping),
         ]
         textView.attributedText = NSAttributedString(string: memo, attributes: writing)
@@ -115,7 +116,7 @@ final class MemoOverlay: UIView {
         let width = bounds.width - 40
         let textHeight = quote.sizeThatFits(CGSize(width: width - 36, height: .greatestFiniteMagnitude)).height
         cardHeight = textHeight + 28
-        textTop.constant = 70 + cardHeight + 16
+        textTop.constant = 70 + cardHeight + 16 - (28 * z - writingFont.lineHeight) / 2
         layoutIfNeeded()
         let sheetTop = safeAreaInsets.top
         let down = CGAffineTransform(translationX: 0, y: bounds.height - sheetTop)
@@ -157,7 +158,7 @@ final class MemoOverlay: UIView {
             Motion.calm.run { self.alpha = 1 }
         } else if fresh && startY != nil {
             // 방금 0으로 둔 값에서 시작해야 해서 .beginFromCurrentState를 쓰지 않는다(쓰면 화면의 옛 값 1에서 시작한다)
-            UIView.animate(withDuration: Motion.brisk.duration, delay: 0, options: .allowUserInteraction,
+            UIView.animate(withDuration: 0.12, delay: 0, options: .allowUserInteraction,      // 시안처럼 금방 불투명하게
                            animations: { self.card.alpha = 1 })       // 떠오름
             Motion.calm.run(delay: 0.12) {                            // 창이 올라와 카드를 받는다
                 self.sheet.transform = .identity
