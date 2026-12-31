@@ -74,10 +74,10 @@ final class Demo {
         await wait(0.3)
     }
 
-    /// 지금 배치를 새로 계산해 낱말마다의 화면 좌표와 스크롤 위치를 적는다
+    /// 화면에 그려 둔 배치의 낱말마다 화면 좌표와 스크롤 위치를 적는다
     private func positions() -> [CGPoint] {
         let page = reader.page
-        let flow = page.makeFlow(width: reader.view.bounds.width)
+        guard let flow = page.flow, !flow.words.isEmpty else { check(false, "배치 없음"); return [] }
         return flow.words.map {
             page.convert(CGPoint(x: PageView.side + CGFloat($0.x), y: page.baseline($0.line)), to: nil)
         } + [reader.scroll.contentOffset]
@@ -165,6 +165,9 @@ final class Demo {
         await scrollTo(verse: 9, screenY: 300)
         await openMemo()
         await waitForKeyboard()
+        // 9·10절은 세 줄이 넘는다. 카드 = 세 줄 + 위아래 14
+        let card = reader.memo.card.bounds.height
+        check(abs(card - (28 + 87 * Theme.scale)) < 10, "성경 글 카드가 세 줄이 아님(높이 \(Int(card)))")
         reader.memo.textView.insertText("멀리서 온 아이에게 먼저 건넨 물 한 바가지.")
         await wait(1)
         checkKeyboard()
@@ -177,9 +180,14 @@ final class Demo {
         await openMemo()
         await wait(0.18)
         press(reader.memo.doneButton)
+        await wait(0.1)
+        if let p = reader.page.point(ofVerse: 9) { press(reader.page.convert(p, to: nil)) }
+        check(reader.selection.sorted == [9], "닫히는 중에 누른 절이 안 골라짐")
         await wait(2)
         check(reader.memo.isHidden && keyboard == nil && !reader.memo.textView.isFirstResponder, "닫은 뒤에 창이나 자판이 남음")
         check(reader.store?.records.memos.isEmpty == true, "아무것도 안 쓴 메모가 남음")
+        press(reader.tray.closeButton)
+        await wait(0.9)
         await openMemo()
         await waitForKeyboard()
         checkKeyboard()

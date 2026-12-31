@@ -14,7 +14,7 @@ final class MemoOverlay: UIView {
     private var textTop: NSLayoutConstraint!
     private var keyboardWork: DispatchWorkItem?
     private(set) var isOpen = false
-    var onClose: (() -> Void)?
+    var onClose: (() -> Bool)?          // false면 닫지 않는다
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -95,8 +95,9 @@ final class MemoOverlay: UIView {
         titleLabel.text = title
         quote.attributedText = NSAttributedString(string: verseText, attributes: [
             .font: Theme.maru(17 * z), .foregroundColor: Theme.ink,
-            .paragraphStyle: Self.paragraph(29 * z, .byTruncatingTail),
+            .paragraphStyle: Self.paragraph(29 * z, .byWordWrapping),
         ])
+        quote.lineBreakMode = .byTruncatingTail    // 문단 모양에 넣으면 한 줄로 잘린다
         let writing: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: 17 * z), .foregroundColor: Theme.ink,
             .paragraphStyle: Self.paragraph(28 * z, .byWordWrapping),
@@ -108,6 +109,7 @@ final class MemoOverlay: UIView {
         let fresh = isHidden
         isOpen = true
         isHidden = false
+        isUserInteractionEnabled = true
         let width = bounds.width - 40
         let textHeight = quote.sizeThatFits(CGSize(width: width - 36, height: .greatestFiniteMagnitude)).height
         cardHeight = textHeight + 28
@@ -140,11 +142,18 @@ final class MemoOverlay: UIView {
                     } ?? down
                 }
             }
+        } else {
+            // 닫히는 중에 다시 열면 지금 자리에서 잇고, 카드 크기만 새 글에 맞춘다
+            UIView.performWithoutAnimation {
+                card.bounds.size = CGSize(width: width, height: cardHeight)
+                card.center = CGPoint(x: 20 + width / 2, y: finalY + cardHeight / 2)
+                quote.frame = CGRect(x: 18, y: 14, width: width - 36, height: textHeight)
+            }
         }
 
         if Theme.reduceMotion {
             Motion.calm.run { self.alpha = 1 }
-        } else if startY != nil {
+        } else if fresh && startY != nil {
             Motion.brisk.run { self.card.alpha = 1 }                  // 떠오름
             Motion.calm.run(delay: 0.12) {                            // 창이 올라와 카드를 받는다
                 self.sheet.transform = .identity
@@ -177,11 +186,11 @@ final class MemoOverlay: UIView {
     }
 
     func close() {
-        guard isOpen else { return }
+        guard isOpen, onClose?() != false else { return }      // 저장에 실패하면 글을 남긴 채 열어 둔다
         isOpen = false
+        isUserInteractionEnabled = false        // 닫히는 중에도 본문이 눌리게
         keyboardWork?.cancel()          // 닫은 뒤에 자판이 뒤늦게 뜨지 않게
         textView.resignFirstResponder()
-        onClose?()
         let down = CGAffineTransform(translationX: 0, y: bounds.height - safeAreaInsets.top)
         Motion.calm.run({
             if Theme.reduceMotion {
@@ -191,8 +200,8 @@ final class MemoOverlay: UIView {
                 self.card.transform = down
                 self.dim.alpha = 0
             }
-        }, done: { finished in
-            if finished && !self.isOpen { self.isHidden = true }
+        }, done: { _ in
+            if !self.isOpen { self.isHidden = true }      // 움직임이 끊겨도 덮개를 남기지 않는다
         })
     }
 }

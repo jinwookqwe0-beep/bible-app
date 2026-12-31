@@ -449,3 +449,31 @@ final class Store {
         }
     }
 }
+
+/// 열어 둔 메모 창 하나의 저장 규칙. 빈 글은 덮어쓰지 않고, 비운 채 닫으면 열 때의 글을 남긴 채 지운다.
+struct MemoDraft {
+    private(set) var id: String?
+    let refs: [Ref]
+    let original: String          // 새 메모는 빈 글
+
+    init(refs: [Ref], id: String? = nil, original: String = "") {
+        self.refs = refs; self.id = id; self.original = original
+    }
+
+    private static func isBlank(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// 쓰는 중의 저장. 다 비우면 열 때의 글로 되돌려 둔다(지우는 동안 저장된 토막이 원문을 대신하지 않게).
+    mutating func save(_ text: String, to store: Store) throws {
+        let keep = Self.isBlank(text) ? original : text
+        if let id {
+            if !Self.isBlank(keep) { try store.editMemo(id, text: keep) }
+        } else {
+            id = try store.addMemo(refs, keep)       // 빈 글이면 만들지 않고 nil
+        }
+    }
+
+    mutating func close(_ text: String, to store: Store) throws {
+        try save(text, to: store)
+        if Self.isBlank(text), let id { try store.setMemo(id, deleted: true) }
+    }
+}

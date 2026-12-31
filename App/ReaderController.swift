@@ -15,8 +15,7 @@ final class ReaderController: UIViewController, UITextViewDelegate {
 
     private(set) var store: Store?
     private(set) var selection = VerseSelection()
-    private var memoID: String?
-    private var memoRefs: [Ref] = []
+    private var draft: MemoDraft?        // 메모 창이 열려 있을 때만
     private var saveWork: DispatchWorkItem?
     private var builtFor = CGSize.zero
     private let demo: Bool
@@ -66,7 +65,7 @@ final class ReaderController: UIViewController, UITextViewDelegate {
         view.layer.addSublayer(fade)
         view.addSubview(topBar)
         view.addSubview(headLabel)
-        view.addSubview(bubble)
+        view.addSubview(bubble)     // 안내를 띄울 때 showNote가 맨 앞으로 올린다
         view.addSubview(tray)
         view.addSubview(memo)
         tray.translatesAutoresizingMaskIntoConstraints = false     // 높이는 안의 단추가 정한다
@@ -80,7 +79,9 @@ final class ReaderController: UIViewController, UITextViewDelegate {
         tray.paintButton.addAction(UIAction { [weak self] _ in self?.paint() }, for: .touchUpInside)
         tray.memoButton.addAction(UIAction { [weak self] _ in self?.newMemo() }, for: .touchUpInside)
         memo.textView.delegate = self
-        memo.onClose = { [weak self] in self?.memoClosed() }
+        memo.onClose = { [weak self] in self?.memoClosed() ?? true }
+        NotificationCenter.default.addObserver(self, selector: #selector(resigning),
+                                               name: UIApplication.willResignActiveNotification, object: nil)
 
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) {
             (self: ReaderController, _: UITraitCollection) in
@@ -88,6 +89,19 @@ final class ReaderController: UIViewController, UITextViewDelegate {
             self.view.setNeedsLayout()
         }
     }
+
+    /// 기록에 문제가 있으면 첫 화면에서 알린다
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        switch store?.status {
+        case nil: showNote(Self.noStore)
+        case .restoredBroken?: showNote("기록 파일이 깨져 있어 사본에서 되살렸어요. 최근에 한 것이 빠졌을 수 있어요. 깨진 파일은 따로 남겼어요.")
+        case .lost(let kept)?: showNote("기록을 되살리지 못해 빈 상태로 시작해요." + (kept == nil ? "" : " 깨진 파일은 따로 남겼어요."))
+        default: break
+        }
+    }
+
+    private static let noStore = "기록을 열지 못해 저장할 수 없어요. 기존 기록 파일은 건드리지 않았어요."
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
@@ -178,9 +192,10 @@ final class ReaderController: UIViewController, UITextViewDelegate {
     }
 
     private func paint() {
+        guard let store else { return showNote(Self.noStore) }
         let chosen = refs(selection.sorted)
         do {
-            if selection.verses.isSubset(of: page.highlighted) { try store?.erase(chosen) } else { try store?.paint(chosen) }
+            if selection.verses.isSubset(of: page.highlighted) { try store.erase(chosen) } else { try store.paint(chosen) }
         } catch { return showNote("저장하지 못했어요") }
         selection.clear()
         rebuild()           // 칠을 지우면 한 줄 말풍선도 사라져 다시 배치한다
@@ -193,6 +208,8 @@ final class ReaderController: UIViewController, UITextViewDelegate {
         let height = bubble.sizeThatFits(CGSize(width: width - 36, height: 1000)).height + 28
         bubble.frame = CGRect(x: 26, y: y ?? view.safeAreaInsets.top + 60, width: width, height: height)
         bubble.isHidden = false
+        view.bringSubviewToFront(bubble)        // 메모 창 위에도 보이게
+        UIAccessibility.post(notification: .announcement, argument: text)
     }
 
     private func showLine(_ n: Int) {
@@ -206,9 +223,10 @@ final class ReaderController: UIViewController, UITextViewDelegate {
 
     private func newMemo() {
         let chosen = selection.sorted
-        guard let first = chosen.first, store != nil else { return }
-        memoID = nil
-        memoRefs = refs(chosen)
+        guard let first = chosen.first else { return }
+        guard store != nil else { return showNote(Self.noStore) }
+        bubble.isHidden = true
+        draft = MemoDraft(refs: refs(chosen))
         let startY = page.point(ofVerse: first).map { page.convert($0, to: view).y - 18 }
         memo.open(title: "샘터 " + selection.label(chapter: Sample.chapter),
                   verseText: chosen.compactMap { verseText[$0] }.joined(separator: " "),
@@ -221,8 +239,7 @@ final class ReaderController: UIViewController, UITextViewDelegate {
         let found = store?.records.memos.filter { !$0.value.off && $0.value.verses.contains(refs([n])[0]) }
             .max { $0.value.at < $1.value.at }
         guard let (id, m) = found.map({ ($0.key, $0.value) }) else { return }
-        memoID = id
-        memoRefs = m.verses
+        draft = MemoDraft(refs: m.verses, id: id, original: m.text)
         var picked = VerseSelection()
         m.verses.forEach { picked.toggle($0.verse) }
         memo.open(title: "샘터 " + picked.label(chapter: Sample.chapter),
@@ -238,23 +255,31 @@ final class ReaderController: UIViewController, UITextViewDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
-    private func saveMemo() {
+    @objc private func resigning() { saveMemo() }
+
+    /// 실패하면 안내를 띄우고 false. 창이 닫힌 뒤(draft == nil)에는 아무것도 안 한다.
+    @discardableResult
+    private func saveMemo(closing: Bool = false) -> Bool {
+        saveWork?.cancel()
+        guard draft != nil, let store else { return true }
         do {
-            if let id = memoID { try store?.editMemo(id, text: memo.textView.text) }
-            else { memoID = try store?.addMemo(memoRefs, memo.textView.text) }
-        } catch { showNote("메모를 저장하지 못했어요") }
+            if closing { try draft?.close(memo.textView.text, to: store) }
+            else { try draft?.save(memo.textView.text, to: store) }
+            bubble.isHidden = true
+            return true
+        } catch {
+            showNote("메모를 저장하지 못했어요")
+            return false
+        }
     }
 
-    private func memoClosed() {
-        saveWork?.cancel()
-        saveMemo()
-        // 다 비운 메모는 지운 것으로(되돌릴 수 있게 남는다)
-        if let id = memoID, memo.textView.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            try? store?.setMemo(id, deleted: true)
-        }
-        memoID = nil
+    /// false면 창을 닫지 않는다
+    private func memoClosed() -> Bool {
+        guard saveMemo(closing: true) else { return false }
+        draft = nil
         selection.clear()
         rebuild()
         applySelection()
+        return true
     }
 }

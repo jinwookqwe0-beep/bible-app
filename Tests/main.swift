@@ -521,6 +521,42 @@ if let path = realPath {
     check(!t.search("없음").verses.isEmpty, "진짜 본문 낱말")
 }
 
+// MARK: 메모 창 저장 규칙 (비워도 원문이 남는다)
+do {
+    set(hour: 12, day: 1)
+    let s = open("draft")
+    let v = [Ref(1, 1, 1)]
+    let id = must { try s.addMemo(v, "원래 쓴 긴 메모") }!
+    func text() -> String? { s.records.memos[id]?.text }
+    func live() -> Int { s.records.memos.values.filter { !$0.off }.count }
+
+    var d = MemoDraft(refs: v, id: id, original: "원래 쓴 긴 메모")
+    must { try d.save("원래", to: s) }              // 지우는 중의 토막 저장
+    must { try d.save("", to: s) }
+    check(text() == "원래 쓴 긴 메모" && open("draft").records.memos[id]?.text == "원래 쓴 긴 메모", "비운 직후 꺼져도 원문")
+    must { try d.save("원", to: s); try d.close(" \n ", to: s) }
+    check(live() == 0 && text() == "원래 쓴 긴 메모", "비운 채 닫으면 원문을 남긴 채 지움")
+    must { try s.setMemo(id, deleted: false) }
+    check(live() == 1 && text() == "원래 쓴 긴 메모", "되돌리면 원문")
+
+    var fresh = MemoDraft(refs: v)
+    must { try fresh.save("  ", to: s); try fresh.close("", to: s) }
+    check(fresh.id == nil && s.records.memos.count == 1, "안 쓴 새 메모는 안 남김")
+    var typed = MemoDraft(refs: v)
+    must { try typed.save("썼다", to: s); try typed.close("", to: s) }
+    check(typed.id != nil && live() == 1, "썼다 비운 새 메모는 안 보임")
+    var kept = MemoDraft(refs: v)
+    must { try kept.save("처", to: s); try kept.close("처음 쓴 글", to: s) }
+    check(live() == 2 && s.records.memos[kept.id!]?.text == "처음 쓴 글", "새 메모 저장")
+
+    // 저장에 실패하면 던진다(창을 닫지 않는다)
+    must { try fm.removeItem(at: mainFile("draft"))
+           try fm.createDirectory(at: mainFile("draft").appendingPathComponent("x"), withIntermediateDirectories: true) }
+    var fail = MemoDraft(refs: v, id: id, original: "원래 쓴 긴 메모")
+    check(throwsError { try fail.close("고친 글", to: s) } && text() == "원래 쓴 긴 메모", "저장 실패는 던짐")
+    check(throwsError { try fail.close("", to: s) } && live() == 2, "지움 실패도 던짐")
+}
+
 // MARK: 시간 재기
 if CommandLine.arguments.contains("--perf") {
     func ms(_ name: String, _ body: () -> Void) {
