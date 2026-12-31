@@ -193,7 +193,10 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
             guard let self else { return }
             self.missingWhy = why
             self.rebuild()
-            if let why { UIAccessibility.post(notification: .announcement, argument: why) }
+            guard let why else { return }
+            // 본문이 있으면 없음 화면이 안 뜨므로 알림 말풍선으로 까닭을 보인다
+            if case .ready = self.model.textState { self.showNote("본문 파일을 읽지 못했어요. \(why)") }
+            else { UIAccessibility.post(notification: .announcement, argument: why) }
         }
     }
 

@@ -147,14 +147,14 @@ final class Demo {
         case "interrupt": await interrupt()
         case "sheet": await searchSheet()
         case "sheet-push": await settingsSheet()
-        case "toast": ToastView.show("메모를 지웠어요", in: root.view, stays: true, undo: {})
+        case "toast": await toastLeaves(); ToastView.show("메모를 지웠어요", in: root.view, stays: true, undo: {})
         case "toast-plain": ToastView.show("복사했어요", in: root.view, stays: true)
         case "missing", "invalid": await noText()
         case "install-bad": await installBad()
         case "missing-bad": await missingBad()
         case "install-good": await installGood()
         case "psalm-top": await open(19, 119)
-        case "psalm-mid": await open(19, 119); await scrollTo(verse: 88, screenY: 200)
+        case "psalm-mid": await open(19, 119); await scrollTo(verse: 88, screenY: 200); await tabsKeepPlace()
         case "psalm-end": await psalmSweep()
         case "psalm-seam": await seam()
         case "long-verse": await longVerse()
@@ -225,6 +225,23 @@ final class Demo {
         check(!first.isHidden && first.superview != nil, "앞 화면으로 안 돌아옴")
     }
 
+    /// 탭을 바꿨다 돌아와도 읽던 자리가 그대로인지
+    private func tabsKeepPlace() async {
+        let before = reader.scroll.contentOffset
+        for label in ["메모", "성경"] {
+            press(root.bar, label: label)
+            await wait(0.4)
+        }
+        check(root.currentTab == .bible && reader.scroll.contentOffset == before, "탭을 바꾸니 읽던 자리가 바뀜")
+    }
+
+    /// 닫지 않아도 6초 뒤에 사라지는지
+    private func toastLeaves() async {
+        let toast = ToastView.show("복사했어요", in: root.view)
+        await wait(7)
+        check(toast.superview == nil, "6초 뒤에도 띠가 남음")
+    }
+
     private func noText() async {
         check(!reader.missing.isHidden && reader.scroll.isHidden, "본문 없음 화면이 아님")
         if scene == "invalid" {
@@ -254,6 +271,7 @@ final class Demo {
         await wait(1.5)
         check(before != nil && model.scripture?.verseCount == before, "잘못된 파일이 본문을 건드림")
         check((try? model.library.current())?.verseCount == before, "본문 파일이 바뀜")
+        check(!reader.bubble.isHidden, "까닭이 안 보임")
     }
 
     private func installGood() async {
@@ -283,13 +301,16 @@ final class Demo {
               first > 3 else { return check(false, "경계의 절을 못 찾음") }
         reader.scroll.setContentOffset(CGPoint(x: 0, y: 2700 - 330), animated: false)
         await wait(0.5)
-        await press(verse: first - 2)
         await press(verse: first - 1)
+        await press(verse: first)
         press(reader.tray.paintButton)
         await wait(0.9)
-        await press(verse: first)
         await press(verse: first + 1)
-        check(reader.selection.sorted == [first, first + 1], "경계의 절을 못 고름")
+        check(reader.selection.sorted == [first + 1], "경계 아래 절을 못 고름")
+        // 옅어진 칠이 경계(2700)를 가로질러야 사진이 뜻이 있다(칠은 밑줄선 위 19.5, 아래 7.5)
+        check(reader.page.flow?.spans.contains { n, spans in
+            reader.page.highlighted.contains(n) && spans.contains { abs(reader.page.baseline($0.line) - 6 - 2700) < 13.5 }
+        } == true, "칠이 경계에 안 걸림")
     }
 
     private func longVerse() async {

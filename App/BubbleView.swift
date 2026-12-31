@@ -37,8 +37,12 @@ final class BubbleView: UIView {
             tail.close()
             path.append(tail)
         }
+        // 끄지 않으면 기본색(검정)에서 바뀌며 처음에 검게 보인다
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         shape.path = path.cgPath
         shape.fillColor = Theme.float.resolvedColor(with: traitCollection).cgColor
+        CATransaction.commit()
         isHidden = false
     }
 }
