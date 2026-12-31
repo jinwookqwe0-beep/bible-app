@@ -623,6 +623,49 @@ do {
     check(long.anchor(top: 10_000, bottom: 11_000, metrics: m) == nil, "본문 아래")
 }
 
+// MARK: 절 메뉴와 메모 (복사, 한 줄 절, 새로 칠한 절, 메모 고르기와 날짜)
+do {
+    var bar = ScrollHide()
+    bar.holdHidden()
+    bar.scrolled(from: 300, to: 400, max: 2000)
+    check(bar.hidden, "띠: 더 내려가면 남음")
+    bar.scrolled(from: 400, to: 390, max: 2000)
+    check(bar.hidden, "띠: 11pt 안쪽은 남음")
+    bar.scrolled(from: 390, to: 388, max: 2000)
+    check(!bar.hidden, "띠: 위로 12pt 올리면 닫힘")
+    var pick = VerseSelection()
+    for n in [5, 2, 4] { pick.toggle(n) }
+    let copied = VerseActions.copyText(ChapterRef(8, 1), pick) { "글\($0)" }
+    check(copied == "글2 글4 글5\n룻기 1:2, 4–5", "복사 글")
+    check(VerseActions.lineTarget([3, 1, 2]) { $0 < 3 } == 2, "한 줄이 있는 마지막 절")
+    check(VerseActions.lineTarget([3, 1, 2]) { _ in false } == 3 && VerseActions.lineTarget([]) { _ in true } == nil, "없으면 마지막 절")
+    check(VerseActions.cleanLine("  첫\n둘 \n") == "첫 둘", "한 줄 다듬기")
+
+    set(hour: 12, day: 13)
+    let a = open("actions")
+    must { try a.paint([Ref(8, 1, 1)]) }
+    let fresh = must { try a.paintNew([Ref(8, 1, 1), Ref(8, 1, 2)]) }
+    check(fresh == [Ref(8, 1, 2)], "이번에 새로 칠한 절만")
+    must { try a.erase(fresh) }
+    check(a.highlighted == [Ref(8, 1, 1)], "되돌려도 먼저 칠한 절은 남음")
+
+    let first = must { try a.addMemo([Ref(8, 1, 1)], "먼저") }!
+    tick()
+    let second = must { try a.addMemo([Ref(8, 1, 1), Ref(8, 1, 2)], "나중") }!
+    check(a.memos(on: Ref(8, 1, 1)).map(\.id) == [second, first] && a.memos(on: Ref(8, 1, 2)).map(\.id) == [second], "최근에 고친 메모부터")
+    must { try a.setMemo(second, deleted: true) }
+    check(a.memos(on: Ref(8, 1, 1)).map(\.id) == [first], "지운 메모는 뺌")
+
+    func ms(_ month: Int, _ day: Int, _ hour: Int, year: Int = 2027) -> Int {
+        Int(cal.date(from: DateComponents(year: year, month: month, day: day, hour: hour))!.timeIntervalSince1970) * 1000
+    }
+    let now = cal.date(from: DateComponents(year: 2027, month: 3, day: 13, hour: 9))!
+    check(MemoDate.short(ms(3, 13, 5), now: now, calendar: cal) == "오늘", "오늘")
+    check(MemoDate.short(ms(3, 13, 3), now: now, calendar: cal) == "3월 12일", "새벽 4시 전은 전날")
+    check(MemoDate.short(ms(3, 7, 12, year: 2026), now: now, calendar: cal) == "2026년 3월 7일", "지난해")
+    check(MemoDate.long(ms(3, 13, 12), calendar: cal) == "3월 13일 토요일" && MemoDate.long(ms(3, 14, 1), calendar: cal) == "3월 13일 토요일", "요일")
+}
+
 // MARK: 권 묶음, 지어낸 본문
 do {
     let abbr = "창 출 레 민 신 수 삿 룻 삼상 삼하 왕상 왕하 대상 대하 스 느 에 욥 시 잠 전 아 사 렘 애 겔 단 호 욜 암 옵 욘 미 나 합 습 학 슥 말 마 막 눅 요 행 롬 고전 고후 갈 엡 빌 골 살전 살후 딤전 딤후 딛 몬 히 약 벧전 벧후 요일 요이 요삼 유 계"

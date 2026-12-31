@@ -20,6 +20,12 @@ struct ScrollHide {
         if travel <= -Self.step { hidden = false }
     }
 
+    /// 숨은 것으로 놓고 시작: "칠했어요" 띠는 위로 12pt 올려 false가 되는 때 닫는다
+    mutating func holdHidden() {
+        hidden = true
+        travel = 0
+    }
+
     mutating func reset() {
         hidden = false
         travel = 0

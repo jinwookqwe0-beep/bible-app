@@ -11,6 +11,8 @@ final class ChapterView: UIView, UIScrollViewDelegate {
     var onFingerScroll: ((ChapterView, CGFloat, CGFloat) -> Void)?
     var onStopped: ((ChapterView) -> Void)?
     private var lastY: CGFloat = 0
+    /// 본문 보기와 한 줄 칸에서 끝의 절도 올릴 수 있게 아래를 잠시 늘린 만큼
+    var spare: CGFloat = 0 { didSet { scroll.contentInset.bottom = spare } }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -30,13 +32,21 @@ final class ChapterView: UIView, UIScrollViewDelegate {
         scroll.frame = bounds
     }
 
-    var bottomOffset: CGFloat { scroll.contentSize.height - scroll.bounds.height }
+    var bottomOffset: CGFloat { scroll.contentSize.height - scroll.bounds.height + spare }
+
+    /// 늘린 곳까지 내려가 있지 않을 때만 거둔다(도로 튀지 않게)
+    func trim() {
+        if scroll.contentOffset.y <= scroll.contentSize.height - scroll.bounds.height { spare = 0 }
+    }
 
     /// 장을 담아 그린다. 다른 장이면 맨 위에서 연다. 같은 장은 스크롤 자리를 그대로 둔다.
     func show(_ next: ChapterRef, _ content: Chapter, records: Records, highlighted: Set<Int>,
               ending: ChapterEnd, credit: String, size: CGSize, safeTop: CGFloat, typeset: Typeset) {
         let fresh = chapter != next
-        if fresh { end.hold = false }
+        if fresh {
+            end.hold = false
+            spare = 0
+        }
         chapter = next
         frame.size = size
         scroll.frame = bounds
@@ -72,6 +82,7 @@ final class ChapterView: UIView, UIScrollViewDelegate {
     func forget() {
         chapter = nil
         end.hold = false
+        spare = 0
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {

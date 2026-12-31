@@ -6,6 +6,9 @@ final class TrayView: UIView {
     let closeButton = UIButton(type: .system)
     let paintButton = UIButton(type: .system)
     let memoButton = UIButton(type: .system)
+    let copyButton = UIButton(type: .system)
+    let lineButton = PressButton(type: .custom)       // 칠한 절만 골랐을 때 맨 아래 "한 줄" 자리
+    private let lineIcon = UIImageView(), lineText = UILabel(), lineAction = UILabel()
     private let choices = UIStackView()
     private var heights: [NSLayoutConstraint] = []
     private var bottomGap: NSLayoutConstraint!
@@ -25,13 +28,26 @@ final class TrayView: UIView {
         closeButton.backgroundColor = Theme.pale
         closeButton.layer.cornerRadius = 16
         closeButton.accessibilityLabel = "닫기"
+        copyButton.backgroundColor = Theme.pale
+        copyButton.layer.cornerRadius = 16
+        copyButton.accessibilityLabel = "복사"
+        lineText.textColor = Theme.ink
+        lineText.lineBreakMode = .byTruncatingTail
+        lineAction.textColor = Theme.accent
+        lineAction.setContentCompressionResistancePriority(.required, for: .horizontal)
+        lineText.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        for v in [lineIcon, lineText, lineAction] as [UIView] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            v.isUserInteractionEnabled = false
+            lineButton.addSubview(v)
+        }
 
         choices.spacing = 10
         choices.distribution = .fillEqually
         choices.addArrangedSubview(paintButton)
         choices.addArrangedSubview(memoButton)
 
-        for v in [titleLabel, closeButton, choices] as [UIView] {
+        for v in [titleLabel, closeButton, copyButton, choices, lineButton] as [UIView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
@@ -45,6 +61,22 @@ final class TrayView: UIView {
             closeButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
             closeButton.widthAnchor.constraint(equalToConstant: 32),
             closeButton.heightAnchor.constraint(equalToConstant: 32),
+            copyButton.centerXAnchor.constraint(equalTo: closeButton.centerXAnchor, constant: -48),
+            copyButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            copyButton.widthAnchor.constraint(equalToConstant: 32),
+            copyButton.heightAnchor.constraint(equalToConstant: 32),
+            // 한 줄 자리: 가운데가 메뉴 바닥에서 34, 그림 가운데 x42, 글 x65, 오른쪽 말 끝은 28 안
+            lineButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            lineButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            lineButton.centerYAnchor.constraint(equalTo: bottomAnchor, constant: -34),
+            lineButton.heightAnchor.constraint(equalToConstant: 44),
+            lineIcon.centerXAnchor.constraint(equalTo: lineButton.leadingAnchor, constant: 28),
+            lineIcon.centerYAnchor.constraint(equalTo: lineButton.centerYAnchor),
+            lineText.leadingAnchor.constraint(equalTo: lineButton.leadingAnchor, constant: 51),
+            lineText.centerYAnchor.constraint(equalTo: lineButton.centerYAnchor),
+            lineText.trailingAnchor.constraint(lessThanOrEqualTo: lineAction.leadingAnchor, constant: -10),
+            lineAction.trailingAnchor.constraint(equalTo: lineButton.trailingAnchor, constant: -14),
+            lineAction.centerYAnchor.constraint(equalTo: lineButton.centerYAnchor),
             choices.topAnchor.constraint(equalTo: topAnchor, constant: 62),
             choices.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             choices.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
@@ -74,14 +106,26 @@ final class TrayView: UIView {
         button.contentHorizontalAlignment = .leading
     }
 
-    func show(title: String, painted: Bool, hasLine: Bool) {
+    /// line은 고른 절에 걸린 한 줄(없으면 nil). 칠한 절만 골랐을 때 맨 아래에 보인다.
+    func show(title: String, painted: Bool, line: String?) {
+        let hasLine = line != nil
         titleLabel.text = title
+        copyButton.setImage(Icon.copy.image(size: 17, color: Theme.ink.resolvedColor(with: traitCollection)), for: .normal)
         closeButton.setImage(Icon.close.image(size: 15, color: Theme.ink.resolvedColor(with: traitCollection)), for: .normal)
         let big = Theme.scale >= 1.3
         choices.axis = big ? .vertical : .horizontal
         choices.spacing = big ? 8 : 10
         heights.forEach { $0.constant = big ? 84 : 80 }
-        bottomGap.constant = big ? -18 : -14
+        bottomGap.constant = (big ? -18 : -14) - (painted ? 54 : 0)
+        lineButton.isHidden = !painted
+        let row = min(Theme.scale, 1.35)
+        lineIcon.image = Icon.line.image(size: 20 * row, color: Theme.markInk.resolvedColor(with: traitCollection))
+        lineText.text = line ?? "한 줄"
+        lineText.font = TextStyle.text16.font(row)
+        lineAction.text = hasLine ? "고치기" : "붙이기"
+        lineAction.font = TextStyle.strong.font(row)
+        lineButton.accessibilityLabel = hasLine ? "한 줄 고치기" : "한 줄 붙이기"
+        lineButton.accessibilityValue = line
         // 큰 글자: 위아래로 놓이면 시안처럼 1.35배까지, 나란히면 1.15배까지
         let z = big ? min(Theme.scale, 1.35) : min(max(Theme.scale, 1), 1.15)
         titleLabel.font = .systemFont(ofSize: 17 * z, weight: .semibold)

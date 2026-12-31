@@ -113,6 +113,35 @@ final class UITests: XCTestCase {
         XCTAssertEqual(again.value as? String, chosen, "다시 켜니 크기가 안 남음")
     }
 
+    func testLineStays() {
+        var app = launch(["-demo", "idle", "-store", "ui-line"])
+        XCTAssertTrue(chapter(app, "룻기 1장").waitForExistence(timeout: 90), "본문이 안 뜸")
+        sleep(3)
+        verses(app, "1절 ").tap()
+        let paint = verses(app, "칠하기")
+        XCTAssertTrue(paint.waitForExistence(timeout: 10), "절 메뉴가 안 뜸")
+        sleep(1)
+        paint.tap()
+        let add = app.buttons["한 줄 붙이기"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5), "칠했어요 띠가 안 뜸")
+        add.tap()
+        let field = app.textFields["한 줄"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "한 줄 칸이 안 뜸")
+        sleep(2)
+        field.typeText("먼저 온 사람")
+        app.buttons["완료"].firstMatch.tap()
+        sleep(1)
+        shot("ui-line")
+        app.terminate()
+        app = launch(["-demo", "idle", "-store", "ui-line", "-keep", "1"])
+        XCTAssertTrue(chapter(app, "룻기 1장").waitForExistence(timeout: 90), "다시 켠 뒤 본문이 안 뜸")
+        sleep(3)
+        verses(app, "1절 ").tap()
+        let row = app.buttons["한 줄 고치기"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "한 줄이 안 남음")
+        XCTAssertEqual(row.value as? String, "먼저 온 사람", "한 줄 글이 다름")
+    }
+
     func testDragSheetDown() {
         let app = launch(["-demo", "idle"])
         XCTAssertTrue(verses(app, "1절 ").waitForExistence(timeout: 90), "본문이 안 뜸")

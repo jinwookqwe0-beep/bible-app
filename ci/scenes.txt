@@ -80,3 +80,25 @@
 3 shot  narrow         -                       narrow
 3 shot  read-big       08-큰글자-읽기          read        -scale 1.42
 3 plain plain          -                       -
+4 shot  copy           -                       copy
+4 shot  paint-undo     -                       paint-undo
+4 shot  line-write     03-한줄쓰기             line-write
+4 shot  line-write-big -                       line-write  -scale 1.42
+4 shot  line-last      -                       line-last
+4 shot  bubble         03-한줄메모             bubble
+4 shot  bubble-dark    03-한줄메모-어둡게      bubble      -theme dark
+4 shot  bubble-big     -                       bubble      -scale 1.42
+4 shot  bubble-flip    -                       bubble-flip
+4 shot  bubble-flow    -                       bubble-flow
+4 shot  erased         05-지운뒤-본문          erased
+4 shot  erase-undo     -                       erase-undo
+4 shot  memo-half      04-메모쓰기-본문보며    memo-half
+4 shot  memo-half-last -                       memo-half-last
+4 shot  memo-half-big  -                       memo-half   -scale 1.42
+4 shot  memo-view      04-메모보기             memo-view
+4 shot  memo-view-dark -                       memo-view   -theme dark
+4 shot  memo-many      05-메모여럿             memo-many
+4 shot  memo-many-big  -                       memo-many   -scale 1.42
+4 shot  memo-flow      -                       memo-flow
+4 shot  memo-extract   04-메모-뺀-뒤-본문      memo-extract
+4 shot  memo-quote     -                       memo-quote

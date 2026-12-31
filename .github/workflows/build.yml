@@ -1,5 +1,5 @@
 # 손으로 누를 때만 도는 맥 시험 빌드. 비밀 정보는 쓰지 않는다.
-# app: 시험하고 한 번만 빌드한다(설치 파일도 여기서만). demo: 장면 표를 셋으로 나눠 함께 돈다. ui: 진짜 손짓.
+# app: 시험하고 한 번만 빌드한다(설치 파일도 여기서만). demo: 장면 표를 넷으로 나눠 함께 돈다. ui: 진짜 손짓.
 # 앞 단계가 실패해도 뒤 단계는 돌고 결과물은 올린다. 하나라도 실패하면 전체가 실패다.
 name: Build Test App
 
@@ -136,7 +136,7 @@ jobs:
     strategy:
       fail-fast: false      # 하나가 실패해도 나머지 결과는 올라온다
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

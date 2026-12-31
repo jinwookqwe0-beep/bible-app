@@ -103,7 +103,7 @@ final class RootController: UIViewController {
     }
 
     private func leaveReader() {
-        reader.cancelPending()
+        reader.putAway()
         reader.releaseEnd()
         reader.saveVerse()
     }

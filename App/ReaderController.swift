@@ -14,7 +14,7 @@ final class PagingView: UIView {
 }
 
 /// 읽는 화면(성경 탭). 진짜 손짓과 시연의 손짓이 같은 함수(tapText, beginDrag·drag·endDrag, fingerScroll)를 지난다.
-final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPickerDelegate, UIGestureRecognizerDelegate {
+final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGestureRecognizerDelegate {
     private let pager = PagingView()
     private let strip = UIView()
     private var pages = [ChapterView(), ChapterView(), ChapterView()]     // 앞, 지금, 뒤
@@ -26,16 +26,17 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
     private let bottomFade = CAGradientLayer()
     private var trayBottom: NSLayoutConstraint!
     let tray = TrayView(frame: .zero)
-    let memo = MemoOverlay(frame: .zero)
+    let painted = PaintedBar(frame: .zero)
+    let lineEditor = LineEditor(frame: .zero)
     let bubble = BubbleView(frame: .zero)
+    private(set) lazy var memos = MemoHost(model: model, host: view)
+    var memo: MemoOverlay { memos.overlay }
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
     let missing = MissingTextView(frame: .zero)
     let model: AppModel
     private var store: Store? { model.store }
     private(set) var selection = VerseSelection()
-    private var draft: MemoDraft?        // 메모 창이 열려 있을 때만
-    private var saveWork: DispatchWorkItem?
     private var builtFor = CGRect.zero    // 크기와 안전 영역 위
     var onBarHidden: ((Bool) -> Void)?    // 읽어 내려가거나, 뜬 것이 있으면 막대를 감춘다
     var onText: (() -> Void)?             // "가"
@@ -58,6 +59,16 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
     // 막대와 머리
     private var hide = ScrollHide()
     private var lineBubble = false        // bubble에 한 줄이 떠 있는지(안내는 아니다)
+    private var bubbleRef: Ref?
+    // 칠한 바로 뒤
+    private(set) var paintedOpen = false
+    private var paintedChosen: [Ref] = []
+    private var paintedNew: [Ref] = []
+    private var paintedScroll = ScrollHide()
+    private var paintedWork: DispatchWorkItem?
+    // 한 줄과 본문 보기
+    private var lineRef: Ref?
+    private var halfReturn: CGFloat?      // 본문 보기 전의 스크롤 자리
     private var wasFloating = false
     // 읽던 자리
     private var held: (anchor: ReadAnchor, screenY: CGFloat)?
@@ -81,7 +92,11 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
                 if chapterView === self?.current { self?.toggle(n) }
             }
             chapterView.onFingerScroll = { [weak self] view, from, to in self?.fingerScrolled(view, from, to) }
-            chapterView.onStopped = { [weak self] view in if view === self?.current { self?.saveVerse() } }
+            chapterView.onStopped = { [weak self] view in
+                guard view === self?.current else { return }
+                if self?.lineEditor.isOpen == false && self?.memos.isOpen == false { view.trim() }
+                self?.saveVerse()
+            }
             chapterView.end.onRead = { [weak self] in self?.read() }
             chapterView.end.onUndo = { [weak self] in self?.undoRead() }
             chapterView.end.onGo = { [weak self] in self?.press(go: $0) }
@@ -107,6 +122,9 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
         view.addSubview(missing)
         view.addSubview(bubble)     // 안내를 띄울 때 showNote가 맨 앞으로 올린다
         view.addSubview(tray)
+        painted.isHidden = true
+        view.addSubview(painted)
+        view.addSubview(lineEditor)
         view.addSubview(memo)
         tray.translatesAutoresizingMaskIntoConstraints = false     // 높이는 안의 단추가 정한다
         trayBottom = tray.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -28)
@@ -119,12 +137,27 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
         tray.closeButton.addAction(UIAction { [weak self] _ in self?.clearSelection() }, for: .touchUpInside)
         tray.paintButton.addAction(UIAction { [weak self] _ in self?.paint() }, for: .touchUpInside)
         tray.memoButton.addAction(UIAction { [weak self] _ in self?.newMemo() }, for: .touchUpInside)
-        memo.textView.delegate = self
-        memo.onClose = { [weak self] in self?.memoClosed() ?? true }
+        tray.copyButton.addAction(UIAction { [weak self] _ in self?.copyVerses() }, for: .touchUpInside)
+        tray.lineButton.addAction(UIAction { [weak self] _ in self?.lineFromTray() }, for: .touchUpInside)
+        painted.undoButton.addAction(UIAction { [weak self] _ in self?.undoPaint() }, for: .touchUpInside)
+        painted.lineButton.addAction(UIAction { [weak self] _ in self?.lineFromPainted() }, for: .touchUpInside)
+        bubble.editButton.addAction(UIAction { [weak self] _ in self?.editBubble() }, for: .touchUpInside)
+        bubble.deleteButton.addAction(UIAction { [weak self] _ in self?.deleteBubble() }, for: .touchUpInside)
+        lineEditor.onEnd = { [weak self] text in self?.saveLine(text) ?? true }
+        lineEditor.onClosed = { [weak self] in
+            self?.lineRef = nil
+            self?.updateChrome()
+        }
+        memos.onChange = { [weak self] in self?.updateChrome() }
+        memos.onClosed = { [weak self] in self?.clearSelection() }
+        memos.onOpenBody = { [weak self] in self?.show(verse: $0) }
+        memos.onFail = { [weak self] in self?.showNote($0) }
+        memo.onHalf = { [weak self] in self?.half($0) }
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(resigning), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(changed), name: .modelChanged, object: model)
         center.addObserver(self, selector: #selector(voiceOverChanged), name: UIAccessibility.voiceOverStatusDidChangeNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardMoved(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
 
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) {
             (self: ReaderController, _: UITraitCollection) in
@@ -140,6 +173,8 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
         let safe = view.safeAreaInsets, size = view.bounds.size
         pager.frame = view.bounds
         memo.frame = view.bounds
+        lineEditor.frame = view.bounds
+        if paintedOpen { placePainted() }
         missing.frame = view.bounds
         head.layout(width: size.width, safeTop: safe.top)
         layoutBottomFade()
@@ -184,7 +219,7 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
 
     /// 다른 장을 연다. 맨 위에서.
     func open(_ chapter: ChapterRef, mode: AppModel.ReadMode? = nil) {
-        cancelPending()
+        putAway()
         if let mode { model.readMode = mode }
         model.lastPlace = chapter
         model.lastVerse = nil
@@ -300,7 +335,7 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
     }
 
     func saveVerse() {
-        guard isViewLoaded, draft == nil, current.chapter == chapter, page.flow != nil else { return }
+        guard isViewLoaded, !memos.isWriting, halfReturn == nil, current.chapter == chapter, page.flow != nil else { return }
         model.lastVerse = capture().map { LastVerse(Ref(chapter.book, chapter.chapter, $0.anchor.verse)) }
     }
 
@@ -309,7 +344,7 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
         guard gesture === pan else { return true }
         let v = pan.velocity(in: view)
-        return abs(v.x) > abs(v.y) && draft == nil && current.chapter != nil && model.scripture != nil
+        return abs(v.x) > abs(v.y) && !memos.isOpen && !lineEditor.isOpen && current.chapter != nil && model.scripture != nil
     }
 
     @objc private func panned(_ g: UIPanGestureRecognizer) {
@@ -429,6 +464,8 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
         old.page.selected = []
         old.page.redraw(fading: 0)
         old.underline.update(old.page)
+        old.spare = 0
+        closePainted()
         closeLine()
         hide.reset()
         clearSelection()
@@ -467,14 +504,14 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
 
     /// 화면 읽어 주기의 옆 쓸기
     private func step(_ step: Int) -> Bool {
-        guard draft == nil, let target = Canon.neighbor(chapter, step) else { return false }
+        guard !memos.isOpen, !lineEditor.isOpen, let target = Canon.neighbor(chapter, step) else { return false }
         press(go: target)
         return true
     }
 
     /// 단추로 다른 장에. 성경 순서로 뒤의 장이면 오른쪽에서 들어온다.
     func press(go target: ChapterRef) {
-        guard pending == nil, !animating, target != chapter else { return }
+        guard pending == nil, !animating, target != chapter, lineEditor.finish() else { return }
         go(to: target)
     }
 
@@ -489,7 +526,7 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
     // MARK: 읽음
 
     private func read() {
-        guard pending == nil, !animating else { return }
+        guard pending == nil, !animating, lineEditor.finish() else { return }
         guard store != nil else { return showNote(Self.noStore) }
         let c = chapter, state = ending(c)
         guard case .mark(let target) = state.kind else { return }
@@ -550,8 +587,10 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
 
     // MARK: 막대와 머리
 
-    /// 절 메뉴, 메모 창, 한 줄 말풍선. 토스트는 여기 들지 않는다.
-    private var floating: Bool { !selection.isEmpty || draft != nil || (lineBubble && !bubble.isHidden) }
+    /// 절 메뉴, "칠했어요" 띠, 한 줄 칸, 한 줄 말풍선, 메모 창. 토스트는 여기 들지 않는다.
+    private var floating: Bool {
+        !selection.isEmpty || paintedOpen || lineEditor.isOpen || memos.isOpen || (lineBubble && !bubble.isHidden)
+    }
 
     /// 읽는 동안과 뜬 것이 있는 동안에는 작은 머리, 막대 숨김
     func updateChrome() {
@@ -576,6 +615,10 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
         held = nil
         closeLine()
         hide.scrolled(from: Double(from), to: Double(to), max: Double(chapterView.bottomOffset))
+        if paintedOpen {      // 위로 12pt 올려 막대가 돌아올 때 띠도 사라진다
+            paintedScroll.scrolled(from: Double(from), to: Double(to), max: Double(chapterView.bottomOffset))
+            if !paintedScroll.hidden { closePainted() }
+        }
         updateChrome()
     }
 
@@ -628,12 +671,21 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
     }
 
     func tapText(atScreen point: CGPoint) {
+        if lineEditor.isOpen {      // 본문을 누르면 저장하고 닫기만
+            lineEditor.finish()
+            return
+        }
+        if memo.isHalf { return }
         bubble.isHidden = true
         lineBubble = false
         switch page.hit(page.convert(point, from: nil)) {
         case .verse(let n): toggle(n)
-        case .mark(let n, .line): showLine(n)
-        case .mark(let n, .memo): openMemo(at: n)
+        case .mark(let n, .line):
+            showLine(n)
+            closePainted()
+        case .mark(let n, .memo):
+            openMemo(at: n)
+            closePainted()
         case nil: break
         }
         updateChrome()
@@ -641,6 +693,7 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
 
     private func toggle(_ n: Int) {
         selection.toggle(n)
+        closePainted()          // 새것을 먼저 켜고 옛것을 끈다(막대가 번쩍이지 않게)
         haptic.impactOccurred()
         applySelection()
     }
@@ -652,6 +705,11 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
 
     private func refs(_ verses: [Int]) -> [Ref] { verses.map { Ref(chapter.book, chapter.chapter, $0) } }
 
+    /// 한 줄이 걸리는 절
+    private func lineTarget(_ verses: [Int]) -> Ref? {
+        VerseActions.lineTarget(verses) { store?.line(refs([$0])[0]) != nil }.map { refs([$0])[0] }
+    }
+
     private func applySelection() {
         page.selected = selection.verses
         page.redraw(fading: Theme.reduceMotion ? 0.15 : Motion.brisk.duration)
@@ -659,9 +717,9 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
         if selection.isEmpty { return hideTray() }
 
         let allPainted = selection.verses.isSubset(of: page.highlighted)
-        let hasLine = refs(selection.sorted).contains { store?.line($0) != nil }
         trayBottom.constant = Theme.scale >= 1.3 ? -32 : -28
-        tray.show(title: "\(bookName) \(selection.label(chapter: chapter.chapter))", painted: allPainted, hasLine: hasLine)
+        tray.show(title: "\(bookName) \(selection.label(chapter: chapter.chapter))", painted: allPainted,
+                  line: lineTarget(selection.sorted).flatMap { store?.line($0) })
         updateChrome()
         tray.isUserInteractionEnabled = true
         let wasHidden = tray.isHidden
@@ -669,10 +727,10 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
         view.layoutIfNeeded()
         if wasHidden {
             UIView.performWithoutAnimation {
-                if Theme.reduceMotion { tray.alpha = 0 } else { tray.transform = CGAffineTransform(translationX: 0, y: 220) }
+                if Theme.reduceMotion { tray.alpha = 0 } else { tray.transform = CGAffineTransform(translationX: 0, y: 260) }
             }
         }
-        Motion.calm.run { self.tray.transform = .identity; self.tray.alpha = 1 }
+        Motion.calm.run(fromCurrent: !wasHidden) { self.tray.transform = .identity; self.tray.alpha = 1 }
     }
 
     private func hideTray() {
@@ -680,24 +738,159 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
         guard !tray.isHidden else { return }
         tray.isUserInteractionEnabled = false
         Motion.brisk.run({
-            if Theme.reduceMotion { self.tray.alpha = 0 } else { self.tray.transform = CGAffineTransform(translationX: 0, y: 260) }
+            if Theme.reduceMotion { self.tray.alpha = 0 } else { self.tray.transform = CGAffineTransform(translationX: 0, y: 320) }
         }, done: { finished in
             if finished && !self.tray.isUserInteractionEnabled { self.tray.isHidden = true }
         })
     }
 
+    private func copyVerses() {
+        UIPasteboard.general.string = VerseActions.copyText(chapter, selection) { verseText[$0] }
+        clearSelection()
+        ToastView.show("복사했어요", in: view)
+    }
+
+    // MARK: 칠
+
     private func paint() {
         guard store != nil else { return showNote(Self.noStore) }
         let chosen = refs(selection.sorted), erase = selection.verses.isSubset(of: page.highlighted)
-        selection.clear()
+        let hadLine = chosen.contains { store?.line($0) != nil }
+        var new: [Ref] = []
         do {
-            // 저장하면 알림이 와서 다시 배치한다(칠을 지우면 한 줄 말풍선도 사라진다)
-            try model.write { try erase ? $0.erase(chosen) : $0.paint(chosen) }
+            // 저장하면 알림이 와서 다시 배치한다
+            try model.write { if erase { try $0.erase(chosen) } else { new = try $0.paintNew(chosen) } }
         } catch {
-            chosen.forEach { selection.toggle($0.verse) }
             return showNote("저장하지 못했어요")
         }
-        applySelection()
+        if erase {
+            clearSelection()
+            ToastView.show(hadLine ? "칠과 한 줄을 지웠어요" : "칠을 지웠어요", in: view) { [weak self] in
+                self?.change { try $0.unerase(chosen) }
+            }
+        } else {
+            showPainted(chosen, new)
+            clearSelection()
+        }
+    }
+
+    private func change(_ body: (Store) throws -> Void) {
+        do { try model.write(body) } catch { showNote("저장하지 못했어요") }
+    }
+
+    private func placePainted() {
+        let size = view.bounds.size, height = PaintedBar.height
+        painted.bounds = CGRect(x: 0, y: 0, width: size.width - 20, height: height)
+        painted.center = CGPoint(x: size.width / 2, y: size.height - 32 - height / 2)
+    }
+
+    private func showPainted(_ chosen: [Ref], _ new: [Ref]) {
+        paintedChosen = chosen
+        paintedNew = new
+        paintedOpen = true
+        paintedScroll.holdHidden()
+        painted.prepare()
+        placePainted()
+        painted.layoutIfNeeded()
+        painted.isHidden = false
+        painted.isUserInteractionEnabled = true
+        updateChrome()
+        if Theme.reduceMotion { painted.alpha = 0 } else {
+            painted.alpha = 1
+            painted.transform = CGAffineTransform(translationX: 0, y: 200)
+        }
+        Motion.calm.run(fromCurrent: false) { self.painted.transform = .identity; self.painted.alpha = 1 }
+        UIAccessibility.post(notification: .announcement, argument: "칠했어요")
+        paintedWork?.cancel()
+        if UIAccessibility.isVoiceOverRunning { return }
+        let work = DispatchWorkItem { [weak self] in self?.closePainted() }
+        paintedWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: work)
+    }
+
+    func closePainted() {
+        guard paintedOpen else { return }
+        paintedOpen = false
+        paintedWork?.cancel()
+        painted.isUserInteractionEnabled = false
+        Motion.brisk.run({
+            if Theme.reduceMotion { self.painted.alpha = 0 } else { self.painted.transform = CGAffineTransform(translationX: 0, y: 200) }
+        }, done: { _ in if !self.paintedOpen { self.painted.isHidden = true } })
+        updateChrome()
+    }
+
+    /// 이번에 새로 칠한 절만 지운다
+    private func undoPaint() {
+        let new = paintedNew
+        closePainted()
+        change { try $0.erase(new) }
+    }
+
+    // MARK: 한 줄
+
+    private func lineFromTray() {
+        guard let ref = lineTarget(selection.sorted) else { return }
+        openLine(ref)
+        clearSelection()
+    }
+
+    private func lineFromPainted() {
+        guard let ref = lineTarget(paintedChosen.map(\.verse)) else { return }
+        openLine(ref)
+        closePainted()
+    }
+
+    private func openLine(_ ref: Ref) {
+        guard let store else { return showNote(Self.noStore) }
+        guard lineEditor.finish() else { return }
+        lineRef = ref
+        lineEditor.open(store.line(ref) ?? "")
+        updateChrome()
+    }
+
+    /// false면 칸을 닫지 않는다
+    private func saveLine(_ raw: String) -> Bool {
+        guard let ref = lineRef, let store else { return true }
+        let text = VerseActions.cleanLine(raw), old = store.line(ref) ?? ""
+        if text == old { return true }
+        do { try model.write { try $0.setLine(ref, text) } }
+        catch {
+            showNote("저장하지 못했어요")
+            return false
+        }
+        if text.isEmpty { lineGone(ref, old) }
+        return true
+    }
+
+    private func lineGone(_ ref: Ref, _ old: String) {
+        ToastView.show("한 줄을 지웠어요", in: view) { [weak self] in self?.change { try $0.setLine(ref, old) } }
+    }
+
+    /// 자판이 올라오면 쓰는 절의 마지막 줄이 칸에 가리지 않을 만큼만 올린다. 다 쓴 뒤 도로 내리지 않는다.
+    @objc private func keyboardMoved(_ note: Notification) {
+        guard lineEditor.isOpen, let ref = lineRef, ref.book == chapter.book, ref.chapter == chapter.chapter,
+              let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+              let last = page.flow?.spans[ref.verse]?.last else { return }
+        let top = view.convert(frame, from: nil).minY - 12 - LineEditor.height
+        let offset = scroll.contentOffset.y
+        let over = page.baseline(last.line) + 14 - offset - (top - 8)
+        guard over > 0, top > 0 else { return }
+        current.spare = max(current.spare, view.bounds.height - top)
+        Motion.calm.run { self.current.setOffset(offset + over) }
+    }
+
+    private func editBubble() {
+        guard let ref = bubbleRef else { return }
+        openLine(ref)
+        closeLine()
+    }
+
+    private func deleteBubble() {
+        guard let ref = bubbleRef, let old = store?.line(ref) else { return }
+        closeLine()
+        do { try model.write { try $0.setLine(ref, "") } }
+        catch { return showNote("저장하지 못했어요") }
+        lineGone(ref, old)
     }
 
     private func showNote(_ text: String) {
@@ -707,12 +900,16 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
         UIAccessibility.post(notification: .announcement, argument: text)
     }
 
+    /// 말풍선: 폭 300, x는 꼬리-160, 표시 줄의 밑줄선 16 아래. 아래로 넘치면 뒤집는다.
     private func showLine(_ n: Int) {
-        guard let text = store?.line(refs([n])[0]), let p = page.point(ofMark: .line, verse: n) else { return }
-        let tip = page.convert(p, to: view)
+        let ref = refs([n])[0]
+        guard let text = store?.line(ref), let p = page.point(ofMark: .line, verse: n) else { return }
+        let tip = page.convert(p, to: view), line = tip.y + 6
         let width = min(300, view.bounds.width - 32)
-        let x = min(max(16, tip.x - width / 2), view.bounds.width - 16 - width)
-        bubble.show(text, at: CGPoint(x: x, y: tip.y + 23), width: width, tipX: tip.x)
+        let x = min(max(16, tip.x - 160), view.bounds.width - 16 - width)
+        bubble.show(text, at: CGPoint(x: x, y: line + 16), width: width, tipX: tip.x, buttons: true,
+                    flipAt: view.bounds.height - 40, above: line - 19.5 * CGFloat(page.metrics.zoom))
+        bubbleRef = ref
         lineBubble = true
         view.bringSubviewToFront(bubble)
         UIAccessibility.post(notification: .announcement, argument: text)
@@ -725,68 +922,57 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
     private func newMemo() {
         let chosen = selection.sorted
         guard let first = chosen.first else { return }
-        guard store != nil else { return showNote(Self.noStore) }
         bubble.isHidden = true
-        draft = MemoDraft(refs: refs(chosen))
-        updateChrome()
         let startY = page.point(ofVerse: first).map { page.convert($0, to: view).y - 18 }
-        memo.open(title: "\(bookName) \(selection.label(chapter: chapter.chapter))",
-                  verseText: chosen.compactMap { verseText[$0] }.joined(separator: " "),
-                  memo: "", startY: lift ? startY : nil, keyboard: true)
-        hideTray()
+        memos.write(refs(chosen), startY: lift ? startY : nil)
+        if memos.isWriting { hideTray() }
     }
 
-    /// 쪽지를 누름: 그 절에 걸린 가장 최근 메모. 자판 없이 연다.
-    private func openMemo(at n: Int) {
-        let found = store?.records.memos.filter { !$0.value.off && $0.value.verses.contains(refs([n])[0]) }
-            .max { $0.value.at < $1.value.at }
-        guard let (id, m) = found.map({ ($0.key, $0.value) }) else { return }
-        draft = MemoDraft(refs: m.verses, id: id, original: m.text)
-        updateChrome()
-        var picked = VerseSelection()
-        m.verses.forEach { picked.toggle($0.verse) }
-        memo.open(title: "\(bookName) \(picked.label(chapter: chapter.chapter))",
-                  verseText: m.verses.compactMap { verseText[$0.verse] }.joined(separator: " "),
-                  memo: m.text, startY: nil, keyboard: false)
-    }
+    /// 쪽지를 누름
+    private func openMemo(at n: Int) { memos.open(on: refs([n])[0]) }
 
-    /// 쓰는 대로 저장하되 잠깐 모아서
-    func textViewDidChange(_ textView: UITextView) {
-        saveWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.saveMemo() }
-        saveWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
-    }
-
-    @objc private func resigning() {
-        saveMemo()
+    /// "본문 열기": 그 절이 보이게
+    private func show(verse ref: Ref) {
+        guard ref.book == chapter.book, ref.chapter == chapter.chapter, let p = page.point(ofVerse: ref.verse) else { return }
+        current.setOffset(clamped(p.y - view.safeAreaInsets.top - 100))
         saveVerse()
     }
 
-    /// 실패하면 안내를 띄우고 false. 창이 닫힌 뒤(draft == nil)에는 아무것도 안 한다.
-    @discardableResult
-    private func saveMemo(closing: Bool = false) -> Bool {
-        saveWork?.cancel()
-        guard draft != nil, store != nil else { return true }
-        do {
-            try model.write { store in
-                if closing { try draft?.close(memo.textView.text, to: store) }
-                else { try draft?.save(memo.textView.text, to: store) }
-            }
-            bubble.isHidden = true
-            return true
-        } catch {
-            showNote("메모를 저장하지 못했어요")
-            return false
+    /// 본문 보기: 고른 첫 줄이 y134에 오게. 돌아오면 읽던 자리로.
+    private func half(_ on: Bool) {
+        if on {
+            let refs = memos.refs.filter { $0.book == chapter.book && $0.chapter == chapter.chapter }
+            halfReturn = scroll.contentOffset.y
+            page.selected = Set(refs.map(\.verse))
+            page.redraw(fading: Motion.brisk.duration)
+            current.underline.update(page)
+            guard let first = refs.first, let p = page.point(ofVerse: first.verse) else { return }
+            // point(ofVerse:)는 밑줄선 7pt 위
+            current.spare = view.bounds.height
+            let y = max(0, p.y + 7 - 134)
+            Motion.calm.run { self.current.setOffset(y) }
+        } else if let back = halfReturn {
+            page.selected = selection.verses
+            page.redraw(fading: Motion.brisk.duration)
+            current.underline.update(page)
+            Motion.calm.run({ self.current.setOffset(back) }, done: { _ in
+                self.current.trim()
+                self.halfReturn = nil
+                self.saveVerse()
+            })
         }
     }
 
-    /// false면 창을 닫지 않는다
-    private func memoClosed() -> Bool {
-        guard saveMemo(closing: true) else { return false }
-        draft = nil
-        selection.clear()
-        applySelection()
-        return true
+    /// 앱이 뒤로 가거나, 다른 탭·다른 장으로 갈 때 떠 있는 것을 치우고 저장한다
+    func putAway() {
+        cancelPending()
+        lineEditor.finish()
+        closePainted()
+    }
+
+    @objc private func resigning() {
+        memos.save()
+        lineEditor.finish()
+        saveVerse()
     }
 }

@@ -141,7 +141,7 @@ final class Demo {
             check(root.barHidden && reader.head.compact, "읽어 내려가도 막대가 안 숨음")
         case "before": await scrollTo(verse: 7, screenY: 200)      // picked와 겹쳐 볼 고르기 전 화면
         case "picked": await picked()
-        case "painted": await painted()
+        case "painted": await justPainted()
         case "repick": await repick(9)          // 칠한 절을 다시 고른 메뉴(한 줄 없음)
         case "repick-line": await repick(10)    // 한 줄 있음
         case "memo": await memo()
@@ -180,13 +180,30 @@ final class Demo {
         case "per-line": await reshape { self.model.versePerLine = true }
         case "wide": await reshape { self.model.lineHeight = 38 }
         case "narrow": await reshape { self.model.lineHeight = 30 }
+        case "copy": await copy()
+        case "paint-undo": await paintUndo()
+        case "line-write": await lineWrite()
+        case "line-last": await lineLast()
+        case "bubble": await bubbleShown(screenY: 260)
+        case "bubble-flip": await bubbleShown(screenY: 700)
+        case "bubble-flow": await bubbleFlow()
+        case "erased": await erased()
+        case "erase-undo": await eraseUndo()
+        case "memo-half": await memoHalf()
+        case "memo-half-last": await memoHalfLast()
+        case "memo-view": await memoView(count: 1)
+        case "memo-many": await memoView(count: 3)
+        case "memo-flow": await memoFlow()
+        case "memo-extract": await memoExtract()
+        case "memo-quote": await memoQuote()
         default: check(false, "모르는 장면 \(scene)")
         }
     }
 
     private func press(_ view: UIView, label: String) {
         func find(_ v: UIView) -> UIControl? {
-            if let c = v as? UIControl, c.accessibilityLabel == label { return c }
+            if let c = v as? UIControl, c.accessibilityLabel == label || (c as? UIButton)?.currentTitle == label
+                || (c as? UIButton)?.configuration?.title == label { return c }
             for s in v.subviews { if let found = find(s) { return found } }
             return nil
         }
@@ -345,6 +362,247 @@ final class Demo {
         check(reader.selection.sorted == [DemoText.sameVerse.verse], "상동을 못 고름")
         press(reader.tray.closeButton)
         await wait(0.9)
+    }
+
+    // MARK: 절 메뉴, 한 줄, 되돌리기
+
+    private let line = Ref(8, 1, 10)
+
+    private func toast() -> ToastView? { reader.view.subviews.compactMap { $0 as? ToastView }.last }
+
+    private func copy() async {
+        await scrollTo(verse: 9, screenY: 260)
+        await press(verse: 9)
+        await press(verse: 10)
+        let verses = reader.page.verses.filter { [9, 10].contains($0.number) }.map(\.text)
+        press(reader.tray.copyButton)
+        await wait(0.9)
+        check(UIPasteboard.general.string == verses.joined(separator: " ") + "\n룻기 1:9–10", "복사한 글")
+        check(reader.selection.isEmpty && toast() != nil && !root.barHidden, "복사 뒤 모양")
+    }
+
+    private func paintUndo() async {
+        do { try model.write { try $0.paint([Ref(8, 1, 9)]) } } catch { check(false, "저장 실패") }
+        await justPainted()
+        press(reader.painted.undoButton)
+        await wait(0.9)
+        check(reader.page.highlighted == [9], "먼저 칠한 절이 안 남음 \(reader.page.highlighted)")
+        check(!reader.paintedOpen && !root.barHidden, "되돌린 뒤 띠가 남음")
+    }
+
+    /// 쓰는 절의 마지막 줄이 칸 위에 보이는지
+    private func checkAboveEditor(_ verse: Int) {
+        guard let window = reader.view.window, let keyboard, let span = reader.page.flow?.spans[verse]?.last else {
+            return check(false, "자판이 안 뜸")
+        }
+        let y = reader.page.convert(CGPoint(x: 0, y: reader.page.baseline(span.line)), to: nil).y
+        let top = keyboard.minY - 12 - LineEditor.height
+        check(window.bounds.height - keyboard.minY >= 200 && y + 8 <= top, "\(verse)절이 칸에 가림(\(Int(y)) / \(Int(top)))")
+    }
+
+    private func lineWrite() async {
+        await justPainted(screenY: 420)
+        press(reader.painted.lineButton)
+        await waitForKeyboard()
+        check(reader.lineEditor.isOpen && !reader.paintedOpen && root.barHidden, "한 줄 칸이 안 뜸")
+        reader.lineEditor.field.insertText(keptLine)
+        await wait(0.8)
+        checkAboveEditor(10)
+    }
+
+    /// 장의 마지막 절: 더 올려서 쓰고, 다 쓴 뒤 도로 안 내려간다
+    private func lineLast() async {
+        guard let n = reader.page.verses.last?.number else { return check(false, "절 없음") }
+        await toEnd(490, finger: false)
+        await press(verse: n)
+        press(reader.tray.paintButton)
+        await wait(0.9)
+        press(reader.painted.lineButton)
+        await waitForKeyboard()
+        await wait(0.8)
+        checkAboveEditor(n)
+        reader.lineEditor.field.insertText(keptLine)
+        let offset = reader.scroll.contentOffset.y
+        press(reader.lineEditor.doneButton)
+        await wait(1.2)
+        check(model.store?.line(Ref(8, 1, n)) == keptLine, "한 줄이 저장 안 됨")
+        check(abs(reader.scroll.contentOffset.y - offset) < 1, "다 쓴 뒤 내려감 \(Int(offset)) → \(Int(reader.scroll.contentOffset.y))")
+    }
+
+    private func paintLine(screenY: CGFloat) async {
+        do {
+            try model.write { store in
+                try store.paint([Ref(8, 1, 9), Ref(8, 1, 10)])
+                try store.setLine(line, keptLine)
+            }
+        } catch { check(false, "저장 실패") }
+        await wait(0.4)
+        guard let p = reader.page.point(ofMark: .line, verse: 10) else { return check(false, "말풍선 표시 없음") }
+        reader.scroll.setContentOffset(CGPoint(x: 0, y: max(0, p.y - screenY)), animated: false)
+        await wait(0.4)
+    }
+
+    private func pressLineMark() async {
+        guard let p = reader.page.point(ofMark: .line, verse: 10) else { return check(false, "말풍선 표시 없음") }
+        press(reader.page.convert(p, to: nil))
+        await wait(0.6)
+    }
+
+    private func bubbleShown(screenY: CGFloat) async {
+        await paintLine(screenY: screenY)
+        await pressLineMark()
+        check(!reader.bubble.isHidden && root.barHidden, "말풍선이 안 뜸")
+        check(reader.bubble.frame.maxY <= reader.view.bounds.height - 30, "말풍선이 아래로 넘침")
+    }
+
+    /// 지우기 → 되돌리기 → 고치기 → 비우기
+    private func bubbleFlow() async {
+        await bubbleShown(screenY: 260)
+        press(reader.bubble.deleteButton)
+        await wait(0.8)
+        check(model.store?.line(line) == nil && reader.bubble.isHidden && !root.barHidden, "한 줄이 안 지워짐")
+        press(toast() ?? reader.view!, label: "되돌리기")
+        await wait(0.8)
+        check(model.store?.line(line) == keptLine, "한 줄이 안 돌아옴")
+        await pressLineMark()
+        press(reader.bubble.editButton)
+        await waitForKeyboard()
+        check(reader.lineEditor.isOpen && reader.lineEditor.field.text == keptLine && reader.bubble.isHidden, "고치기 칸")
+        reader.lineEditor.field.text = ""
+        press(reader.lineEditor.doneButton)
+        await wait(1)
+        check(model.store?.line(line) == nil && toast() != nil, "비우면 지워지고 띠가 떠야 함")
+    }
+
+    private func erased() async {
+        await paintLine(screenY: 300)
+        await press(verse: 10)
+        press(reader.tray.paintButton)
+        await wait(0.9)
+        check(model.store?.line(line) == nil && !reader.page.highlighted.contains(10), "칠이 안 지워짐")
+        check(toast() != nil && !root.barHidden, "지운 뒤 띠와 막대")
+    }
+
+    private func eraseUndo() async {
+        await erased()
+        press(toast() ?? reader.view!, label: "되돌리기")
+        await wait(0.9)
+        check(model.store?.line(line) == keptLine && reader.page.highlighted.contains(10), "칠과 한 줄이 안 돌아옴")
+    }
+
+    // MARK: 메모 창
+
+    private let memoText = "룻은 아무 약속도 받지 못했는데 따라나선다. 어디로 가는지보다 누구와 가는지를 먼저 정한 사람."
+
+    private func writeMemo(screenY: CGFloat) async {
+        await scrollTo(verse: 9, screenY: screenY)
+        await openMemo()
+        await waitForKeyboard()
+        reader.memo.textView.insertText(memoText)
+        await wait(1)
+    }
+
+    private func memoHalf() async {
+        await writeMemo(screenY: 300)
+        let before = reader.scroll.contentOffset.y
+        press(reader.memo.bodyButton)
+        await wait(1.2)
+        check(reader.memo.isHalf && reader.page.selected == [9, 10], "본문 보기가 아님")
+        if let span = reader.page.flow?.spans[9]?.first {
+            let y = reader.page.convert(CGPoint(x: 0, y: reader.page.baseline(span.line)), to: nil).y
+            check(abs(y - 134) < 2, "고른 첫 줄이 y\(Int(y))")
+        }
+        checkKeyboard()
+        press(reader.memo.bodyButton)
+        await wait(1.2)
+        check(!reader.memo.isHalf && abs(reader.scroll.contentOffset.y - before) < 1, "넓게 쓰기로 안 돌아옴")
+        press(reader.memo.bodyButton)
+        await wait(1.2)
+    }
+
+    /// 마지막 절도 y134까지 올라가고, 닫으면 읽던 자리로
+    private func memoHalfLast() async {
+        guard let n = reader.page.verses.last?.number else { return check(false, "절 없음") }
+        await toEnd(490, finger: false)
+        let before = reader.scroll.contentOffset.y
+        await press(verse: n)
+        press(reader.tray.memoButton)
+        await waitForKeyboard()
+        press(reader.memo.bodyButton)
+        await wait(1.2)
+        if let span = reader.page.flow?.spans[n]?.first {
+            let y = reader.page.convert(CGPoint(x: 0, y: reader.page.baseline(span.line)), to: nil).y
+            check(abs(y - 134) < 2, "마지막 절 첫 줄이 y\(Int(y))")
+        }
+        press(reader.memo.doneButton)
+        await wait(1.5)
+        check(abs(reader.scroll.contentOffset.y - before) < 1, "읽던 자리로 안 돌아옴")
+    }
+
+    private func addMemos(_ count: Int) async {
+        let verses = [Ref(8, 1, 9), Ref(8, 1, 10)]
+        do {
+            try model.write { store in
+                if count > 1 {
+                    try store.addMemo(verses, "따르겠다는 말보다 떠나지 않겠다는 말이 먼저다.")
+                    try store.addMemo([Ref(8, 1, 10)], "이름을 부르는 순간 이미 떠나온 사람이다.")
+                }
+                try store.addMemo(verses, memoText)
+            }
+        } catch { check(false, "저장 실패") }
+        await scrollTo(verse: 9, screenY: 260)
+    }
+
+    private func pressNoteMark() async {
+        guard let p = reader.page.point(ofMark: .memo, verse: 10) else { return check(false, "쪽지 표시 없음") }
+        press(reader.page.convert(p, to: nil))
+        await wait(1)
+    }
+
+    private func memoView(count: Int) async {
+        await addMemos(count)
+        await pressNoteMark()
+        check(reader.memos.sheet?.isOpen == true && !reader.memos.isWriting && root.barHidden, "메모 창이 안 열림")
+        check(keyboard == nil, "자판이 뜸")
+    }
+
+    /// 보기 → 이어 쓰기 → 완료 → 보기 → 지우기 → 되돌리기
+    private func memoFlow() async {
+        await memoView(count: 1)
+        guard let view = reader.memos.sheet else { return }
+        press(view, label: "이어 쓰기")
+        await waitForKeyboard()
+        check(reader.memos.isWriting && reader.memo.textView.text == memoText, "이어 쓰기가 아님")
+        reader.memo.textView.insertText(" 더한 말")
+        press(reader.memo.doneButton)
+        await wait(1.5)
+        check(model.store?.memos(on: Ref(8, 1, 10)).first?.memo.text == memoText + " 더한 말", "이어 쓴 글이 안 남음")
+        await pressNoteMark()
+        guard let again = reader.memos.sheet else { return check(false, "창 없음") }
+        press(again, label: "지우기")
+        await wait(1)
+        check(model.store?.memos(on: Ref(8, 1, 10)).isEmpty == true && !root.barHidden, "안 지워짐")
+        press(toast() ?? reader.view!, label: "되돌리기")
+        await wait(0.8)
+        check(model.store?.memos(on: Ref(8, 1, 10)).count == 1, "메모가 안 돌아옴")
+    }
+
+    private func memoExtract() async {
+        await writeMemo(screenY: 300)
+        press(reader.memo.doneButton)
+        await wait(1.5)
+        check(!root.barHidden && !reader.head.compact && reader.selection.isEmpty, "뺀 뒤 큰 머리와 막대가 아님")
+        check(reader.page.marks[10] == [.memo], "쪽지가 안 붙음")
+    }
+
+    private func memoQuote() async {
+        await writeMemo(screenY: 300)
+        let folded = reader.memo.card.bounds.height
+        press(reader.memo.moreButton)
+        await wait(1)
+        check(reader.memo.isExpanded && reader.memo.card.bounds.height > folded, "모두 보기가 안 펴짐")
+        check(reader.memo.textView.isFirstResponder && reader.memo.textView.text == memoText, "쓰던 것이 바뀜")
+        checkKeyboard()
     }
 
     // MARK: 통독과 장 끝
@@ -644,13 +902,20 @@ final class Demo {
         check(reader.selection.sorted == [7, 8] && positions() == before, "다시 고른 뒤 줄이 밀림")
     }
 
-    private func painted() async {
-        await scrollTo(verse: 9, screenY: 260)
+    /// 9·10절을 칠한 바로 뒤: 메뉴가 내려가고 "칠했어요" 띠
+    private func justPainted(screenY: CGFloat = 260) async {
+        await scrollTo(verse: 9, screenY: screenY)
         await press(verse: 9)
         await press(verse: 10)
         press(reader.tray.paintButton)
         await wait(0.9)
         check(reader.page.highlighted == [9, 10], "칠이 안 남음")
+        check(reader.paintedOpen && reader.tray.isHidden && reader.selection.isEmpty && root.barHidden, "칠한 뒤 띠가 아님")
+    }
+
+    /// 칠하고 한 줄과 메모를 붙인 뒤 말풍선까지
+    private func painted() async {
+        await justPainted()
         do {
             try model.write { store in
                 try store.setLine(Ref(8, 1, 10), keptLine)

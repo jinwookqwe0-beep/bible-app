@@ -12,17 +12,25 @@ private final class MemoTextView: UITextView {
 }
 
 /// 메모 창. 아이폰 기본 창이 아니라 같은 화면 위의 덮개다(카드가 본문에서 창으로 이어지게).
+/// "본문 보기"를 누르면 창이 내려가 뒤 본문이 보이고 스크롤된다.
 final class MemoOverlay: UIView {
     private let dim = UIView()
     private let sheet = UIView()
     private let header = UIView()
     private let titleLabel = UILabel()
     let doneButton = UIButton(type: .system)
+    let bodyButton = UIButton(type: .system)     // "본문 보기" / "넓게 쓰기"
+    let moreButton = UIButton(type: .system)     // 성경 글 "모두 보기" / "접기"
+    private let quoteScroll = UIScrollView()
     let textView: UITextView = MemoTextView()
     let card = UIView()                 // 본문에서 떠올라 창의 성경 글 칸이 된다. 처음부터 끝까지 이 뷰 하나
     private let quote = UILabel()
     private var cardHeight: CGFloat = 115
     private var textTop: NSLayoutConstraint!
+    private var sheetTop: NSLayoutConstraint!
+    private(set) var isHalf = false
+    private(set) var isExpanded = false
+    var onHalf: ((Bool) -> Void)?       // 본문 보기로 가고 옴
     private var keyboardWork: DispatchWorkItem?
     private(set) var isOpen = false
     var onClose: (() -> Bool)?          // false면 닫지 않는다
@@ -57,20 +65,29 @@ final class MemoOverlay: UIView {
         card.layer.shadowColor = UIColor.black.cgColor
         card.layer.shadowRadius = 17
         card.layer.shadowOffset = CGSize(width: 0, height: 10)
-        card.isUserInteractionEnabled = false
         quote.numberOfLines = 3
-        card.addSubview(quote)
+        card.addSubview(quoteScroll)
+        quoteScroll.addSubview(quote)
+        card.addSubview(moreButton)
+        moreButton.titleLabel?.font = TextStyle.smallStrong.font(min(Theme.scale, 1.35))
+        moreButton.tintColor = Theme.accent
+        moreButton.contentHorizontalAlignment = .leading
+        moreButton.addAction(UIAction { [weak self] _ in self?.toggleQuote() }, for: .touchUpInside)
+        bodyButton.titleLabel?.font = TextStyle.text16.font(min(Theme.scale, 1.2))
+        bodyButton.tintColor = Theme.accent
+        bodyButton.addAction(UIAction { [weak self] _ in self?.setHalf(!(self?.isHalf ?? false)) }, for: .touchUpInside)
 
         for v in [dim, sheet] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         for v in [grabber, header, textView] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false; sheet.addSubview(v) }
-        for v in [titleLabel, doneButton] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false; header.addSubview(v) }
+        for v in [titleLabel, doneButton, bodyButton] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false; header.addSubview(v) }
         addSubview(card)
 
         textTop = textView.topAnchor.constraint(equalTo: sheet.topAnchor, constant: 70 + cardHeight + 16)
+        sheetTop = sheet.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor)
         NSLayoutConstraint.activate([
             dim.topAnchor.constraint(equalTo: topAnchor), dim.bottomAnchor.constraint(equalTo: bottomAnchor),
             dim.leadingAnchor.constraint(equalTo: leadingAnchor), dim.trailingAnchor.constraint(equalTo: trailingAnchor),
-            sheet.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor), sheet.bottomAnchor.constraint(equalTo: bottomAnchor),
+            sheetTop, sheet.bottomAnchor.constraint(equalTo: bottomAnchor),
             sheet.leadingAnchor.constraint(equalTo: leadingAnchor), sheet.trailingAnchor.constraint(equalTo: trailingAnchor),
             grabber.topAnchor.constraint(equalTo: sheet.topAnchor, constant: 8),
             grabber.centerXAnchor.constraint(equalTo: sheet.centerXAnchor),
@@ -82,6 +99,9 @@ final class MemoOverlay: UIView {
             doneButton.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -24),
             doneButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
             doneButton.heightAnchor.constraint(equalToConstant: 44),
+            bodyButton.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 24),
+            bodyButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            bodyButton.heightAnchor.constraint(equalToConstant: 44),
             textTop,
             textView.leadingAnchor.constraint(equalTo: sheet.leadingAnchor, constant: 21),
             textView.trailingAnchor.constraint(equalTo: sheet.trailingAnchor, constant: -21),
@@ -101,9 +121,15 @@ final class MemoOverlay: UIView {
     }
 
     /// startY: 카드가 떠오를 자리(고른 첫 줄). nil이면 카드 없이 창과 함께 올라온다(대신할 방법).
-    func open(title: String, verseText: String, memo: String, startY: CGFloat?, keyboard: Bool) {
+    /// animated가 false면 그 자리에 바로 있다("이어 쓰기").
+    func open(title: String, verseText: String, memo: String, startY: CGFloat?, keyboard: Bool, animated: Bool = true) {
         let z = Theme.scale
         titleLabel.text = title
+        isHalf = false
+        isExpanded = false
+        sheetTop.constant = 0
+        accessibilityViewIsModal = true
+        bodyButton.setTitle("본문 보기", for: .normal)
         // UIKit은 고정한 줄 높이의 남는 자리를 글 위에 몰아 준다. 반만큼 올려 가운데 둔다
         // 쓰는 칸(UITextView)은 baselineOffset이 줄마다 쌓여, 글이 아니라 칸을 올린다
         let quoteFont = Theme.maru(17 * z), writingFont = UIFont.systemFont(ofSize: 17 * z)
@@ -119,15 +145,14 @@ final class MemoOverlay: UIView {
         textView.attributedText = NSAttributedString(string: memo, attributes: writing)
         textView.typingAttributes = writing
         textView.tintColor = Theme.accent
+        textView.selectedRange = NSRange(location: textView.textStorage.length, length: 0)
 
         let fresh = isHidden
         isOpen = true
         isHidden = false
         isUserInteractionEnabled = true
         let width = bounds.width - 40
-        let textHeight = quote.sizeThatFits(CGSize(width: width - 36, height: .greatestFiniteMagnitude)).height
-        cardHeight = textHeight + 28
-        textTop.constant = 70 + cardHeight + 18 - (28 * z - writingFont.lineHeight) / 2
+        let textHeight = measureCard()
         layoutIfNeeded()
         let sheetTop = safeAreaInsets.top
         let down = CGAffineTransform(translationX: 0, y: bounds.height - sheetTop)
@@ -137,8 +162,8 @@ final class MemoOverlay: UIView {
             UIView.performWithoutAnimation {
                 card.transform = .identity
                 card.frame = CGRect(x: 20, y: finalY, width: width, height: cardHeight)
-                quote.frame = CGRect(x: 18, y: 14, width: width - 36, height: textHeight)
-                if Theme.reduceMotion {
+                layoutCard(textHeight)
+                if Theme.reduceMotion || !animated {
                     alpha = 0
                     sheet.transform = .identity
                     dim.alpha = 0.28
@@ -161,11 +186,19 @@ final class MemoOverlay: UIView {
             UIView.performWithoutAnimation {
                 card.bounds.size = CGSize(width: width, height: cardHeight)
                 card.center = CGPoint(x: 20 + width / 2, y: finalY + cardHeight / 2)
-                quote.frame = CGRect(x: 18, y: 14, width: width - 36, height: textHeight)
+                card.alpha = 1
+                layoutCard(textHeight)
             }
         }
 
-        if Theme.reduceMotion {
+        if !animated {
+            alpha = 1
+            sheet.transform = .identity
+            card.transform = .identity
+            dim.alpha = 0.28
+            header.alpha = 1
+            card.alpha = 1
+        } else if Theme.reduceMotion {
             Motion.calm.run { self.alpha = 1 }
         } else if fresh && startY != nil {
             // 방금 0으로 둔 값에서 시작해야 해서 .beginFromCurrentState를 쓰지 않는다(쓰면 화면의 옛 값 1에서 시작한다)
@@ -197,8 +230,86 @@ final class MemoOverlay: UIView {
         if keyboard {
             let work = DispatchWorkItem { [weak self] in _ = self?.textView.becomeFirstResponder() }
             keyboardWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.25 : 0), execute: work)
         }
+    }
+
+    // MARK: 성경 글 칸
+
+    /// 카드와 글 칸의 자리를 셈하고 글 전체 높이를 돌려준다. 접으면 세 줄, 펴면 쓰는 칸 세 줄을 남기는 데까지.
+    @discardableResult
+    private func measureCard() -> CGFloat {
+        let z = Theme.scale, width = bounds.width - 40
+        quote.numberOfLines = 0
+        let full = quote.sizeThatFits(CGSize(width: width - 36, height: .greatestFiniteMagnitude)).height
+        let folded = min(full, (29 * z * 3).rounded(.up))
+        let more = full > folded + 1
+        quote.numberOfLines = isExpanded ? 0 : 3
+        var shown = isExpanded ? full : folded
+        if isExpanded {
+            let keyboardTop = keyboardLayoutGuide.layoutFrame.minY
+            let room = max(folded, keyboardTop - safeAreaInsets.top - 70 - 28 - 30 - 28 * z * 3 - 24)
+            shown = min(full, room)
+        }
+        moreButton.isHidden = !more
+        moreButton.setTitle(isExpanded ? "접기" : "모두 보기", for: .normal)
+        cardHeight = shown + 28 + (more ? 30 : 0)
+        textTop.constant = 70 + cardHeight + 18 - (28 * z - UIFont.systemFont(ofSize: 17 * z).lineHeight) / 2
+        return isExpanded ? full : folded
+    }
+
+    private func layoutCard(_ textHeight: CGFloat) {
+        let width = bounds.width - 40, shown = cardHeight - 28 - (moreButton.isHidden ? 0 : 30)
+        quoteScroll.frame = CGRect(x: 18, y: 14, width: width - 36, height: shown)
+        quoteScroll.contentSize = CGSize(width: width - 36, height: textHeight)
+        quoteScroll.contentOffset = .zero
+        quote.frame = CGRect(x: 0, y: 0, width: width - 36, height: textHeight)
+        moreButton.frame = CGRect(x: 18, y: 14 + shown, width: 120, height: 30)
+    }
+
+    func toggleQuote() {
+        isExpanded.toggle()
+        Motion.brisk.run {
+            let textHeight = self.measureCard()
+            let top = self.sheetTop.constant + self.safeAreaInsets.top + 70
+            self.card.frame = CGRect(x: 20, y: top, width: self.bounds.width - 40, height: self.cardHeight)
+            self.layoutCard(textHeight)
+            self.layoutIfNeeded()
+        }
+    }
+
+    // MARK: 본문 보기
+
+    /// 창을 y300까지 내린다. 자판이 커서 쓰는 칸이 세 줄보다 좁으면 그만큼 더 올린다.
+    func setHalf(_ on: Bool) {
+        guard isOpen, on != isHalf else { return }
+        isHalf = on
+        let z = Theme.scale, safe = safeAreaInsets.top
+        bodyButton.setTitle(on ? "넓게 쓰기" : "본문 보기", for: .normal)
+        accessibilityViewIsModal = !on
+        onHalf?(on)
+        if on {
+            let y = min(300, keyboardLayoutGuide.layoutFrame.minY - 78 - 28 * z * 3)
+            sheetTop.constant = max(0, y - safe)
+            textTop.constant = 78 - (28 * z - UIFont.systemFont(ofSize: 17 * z).lineHeight) / 2
+        } else {
+            sheetTop.constant = 0
+        }
+        let textHeight = on ? 0 : measureCard()
+        Motion.calm.run {
+            self.dim.alpha = on ? 0 : 0.28
+            self.card.alpha = on ? 0 : 1
+            if !on {
+                self.card.frame = CGRect(x: 20, y: safe + 70, width: self.bounds.width - 40, height: self.cardHeight)
+                self.layoutCard(textHeight)
+            }
+            self.layoutIfNeeded()
+        }
+    }
+
+    /// 본문 보기에서는 창 위의 손짓이 뒤 본문으로 간다
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        isHalf ? point.y >= sheet.frame.minY : super.point(inside: point, with: event)
     }
 
     func close() {
@@ -207,6 +318,10 @@ final class MemoOverlay: UIView {
         isUserInteractionEnabled = false        // 닫히는 중에도 본문이 눌리게
         keyboardWork?.cancel()          // 닫은 뒤에 자판이 뒤늦게 뜨지 않게
         textView.resignFirstResponder()
+        if isHalf {
+            isHalf = false
+            onHalf?(false)
+        }
         let down = CGAffineTransform(translationX: 0, y: bounds.height - safeAreaInsets.top)
         Motion.calm.run({
             if Theme.reduceMotion {
