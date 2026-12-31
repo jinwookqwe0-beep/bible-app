@@ -2,6 +2,19 @@ import UIKit
 
 /// 고정한 줄 높이 28이 통째로 커서가 되지 않게, 시안처럼 글자 가운데에 22 높이로
 private final class MemoTextView: UITextView {
+    private var lastHeight: CGFloat = 0
+
+    // 칸 높이가 바뀌면(본문 보기, 자판) 쓰는 자리가 다시 보이게
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.height != lastHeight else { return }
+        lastHeight = bounds.height
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isFirstResponder else { return }
+            self.scrollRangeToVisible(self.selectedRange)
+        }
+    }
+
     override func caretRect(for position: UITextPosition) -> CGRect {
         var r = super.caretRect(for: position)
         let z = Theme.scale, height = 22 * z

@@ -529,8 +529,9 @@ final class Demo {
         // 문단 사이 12가 첫 문단 끝의 커서를 내리지 않는다
         let box = reader.memo.textView
         let firstEnd = (box.text as NSString).range(of: "\n").location
-        if firstEnd != NSNotFound, let end = box.position(from: box.beginningOfDocument, offset: firstEnd) {
-            let a = box.caretRect(for: box.beginningOfDocument).minY, b = box.caretRect(for: end).minY
+        if firstEnd != NSNotFound, let end = box.position(from: box.beginningOfDocument, offset: firstEnd),
+           let before = box.position(from: end, offset: -1) {     // 큰 글자에서는 첫 문단이 두 줄이라 끝 줄끼리 견준다
+            let a = box.caretRect(for: before).minY, b = box.caretRect(for: end).minY
             check(abs(a - b) < 1, "문단 끝 커서가 \(Int(b - a)) 내려감")
         } else {
             check(false, "메모가 두 문단이 아님")
