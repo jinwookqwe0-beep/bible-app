@@ -188,7 +188,7 @@ final class Demo {
         case "line-write": await lineWrite()
         case "line-last": await lineLast()
         case "bubble": await bubbleShown(screenY: 260)
-        case "bubble-flip": await bubbleShown(screenY: 700)
+        case "bubble-flip": await bubbleShown(screenY: 760, flipped: true)
         case "bubble-flow": await bubbleFlow()
         case "erased": await erased()
         case "erase-undo": await eraseUndo()
@@ -461,11 +461,14 @@ final class Demo {
         await wait(0.6)
     }
 
-    private func bubbleShown(screenY: CGFloat) async {
+    private func bubbleShown(screenY: CGFloat, flipped: Bool = false) async {
         await paintLine(screenY: screenY)
         await pressLineMark()
         check(!reader.bubble.isHidden && root.barHidden, "말풍선이 안 뜸")
         check(reader.bubble.frame.maxY <= reader.view.bounds.height - 30, "말풍선이 아래로 넘침")
+        if flipped, let p = reader.page.point(ofMark: .line, verse: 10) {
+            check(reader.bubble.frame.maxY < reader.page.convert(p, to: reader.view).y, "말풍선이 위로 안 뒤집힘")
+        }
     }
 
     /// 지우기 → 되돌리기 → 고치기 → 비우기
