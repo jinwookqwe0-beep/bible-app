@@ -30,6 +30,7 @@ final class Store {
     private var checkedCopies: Set<String> = []
     // 아직 밖으로 안 나간 메모 판. 고쳐 쓸 때 계보에 안 남겨 글자마다 늘지 않게 한다.
     private var freshRevs: [String: String] = [:]
+    private var freshDay = ""
 
     private var main: URL { folder.appendingPathComponent("records.json") }
     private var copies: URL { folder.appendingPathComponent("copies") }
@@ -123,6 +124,9 @@ final class Store {
         if new == records { return }
         guard new.isValid else { throw StoreError.invalid }
         let data = try encode(new)
+        // 되살린 뒤에 쓴 것을 되돌리기가 지우지 않게 먼저 끝낸다
+        do { try FileManager.default.removeItem(at: undoFile) }
+        catch let e as CocoaError where e.code == .fileNoSuchFile || e.code == .fileReadNoSuchFile {}
         try data.write(to: main, options: .atomic)
         records = new                      // 저장에 성공한 뒤에만 바꾼다
         writeDailyCopy(data)
@@ -208,9 +212,14 @@ final class Store {
         let name = "import-\(now)-\(UUID().uuidString.prefix(8)).json"
         try writeCopy(before, name)
         prune("import-", keep: Self.keepImports, except: name)
-        try before.write(to: undoFile, options: .atomic)
-        try save(backupOnly ? other : records.merged(with: other))
+        let new = backupOnly ? other : records.merged(with: other)
         freshRevs = [:]
+        if new == records { return }     // 바뀐 것이 없으면 앞의 되돌리기를 그대로 둔다
+        // 되돌리기 파일은 적용 전에 만들어 둔다. 못 만들면 여기서 멈춘다.
+        let pending = folder.appendingPathComponent("before-restore.pending")
+        try before.write(to: pending, options: .atomic)
+        try save(new)
+        try FileManager.default.moveItem(at: pending, to: undoFile)
     }
 
     var canUndoRestore: Bool { FileManager.default.fileExists(atPath: undoFile.path) }
@@ -218,9 +227,13 @@ final class Store {
     /// 되살리기 직전 기록으로 한 번에 되돌린다
     func undoRestore() throws {
         guard let data = try Self.read(undoFile) else { return }
-        try save(incoming(data))
+        let previous = try incoming(data)
+        // 지금 기록도 남기고 나서 되돌린다
+        let name = "import-\(now)-\(UUID().uuidString.prefix(8)).json"
+        try writeCopy(encode(records), name)
+        prune("import-", keep: Self.keepImports, except: name)
+        try save(previous)     // 저장하면서 되돌리기 파일이 지워진다
         freshRevs = [:]
-        try FileManager.default.removeItem(at: undoFile)
     }
 
     // MARK: 칠, 한 줄, 메모
@@ -278,13 +291,22 @@ final class Store {
                 return
             }
             if r.highlights[k]?.off != false { r.highlights[k] = Flag(at: stamp(r.highlights[k]?.at), off: false) }
-            if old?.off != false || old?.text != text { r.lines[k] = Line(at: stamp(old?.at), off: false, text: text) }
+            if old?.off != false || old?.text != text {
+                // 칠도 같은 때로 올린다. 다른 쪽의 더 이른 "칠 지우기"가 한 줄만 남기지 않게.
+                let at = stamp(old?.at, r.highlights[k]?.at)
+                r.highlights[k] = Flag(at: at, off: false)
+                r.lines[k] = Line(at: at, off: false, text: text)
+            }
         }
     }
 
     var highlighted: [Ref] { records.highlights.filter { !$0.value.off }.keys.compactMap { Ref(key: $0) }.sorted() }
 
     func line(_ ref: Ref) -> String? { records.lines[ref.key].flatMap { $0.off ? nil : $0.text } }
+
+    private func forgetFreshOnNewDay() {
+        if freshDay != todayKey { freshRevs = [:]; freshDay = todayKey }
+    }
 
     /// 아무것도 안 쓴 메모는 만들지 않는다
     @discardableResult
@@ -293,12 +315,14 @@ final class Store {
         let id = UUID().uuidString, at = stamp(), v = Set(verses).sorted()
         let rev = Memo.revision(id, text, v)
         try change { $0.memos[id] = Memo(at: at, off: false, created: at, text: text, verses: v, rev: rev, history: []) }
+        forgetFreshOnNewDay()
         freshRevs[id] = rev
         return id
     }
 
     func editMemo(_ id: String, text: String, verses: [Ref]? = nil) throws {
         guard var m = records.memos[id] else { return }
+        forgetFreshOnNewDay()   // 지난 날 사본에 든 판은 밖에 나갈 수 있다
         let v = verses.map { Set($0).sorted() } ?? m.verses
         if m.text == text && m.verses == v { return }
         if freshRevs[id] != m.rev { m.history = Set(m.history + [m.rev]).sorted() }

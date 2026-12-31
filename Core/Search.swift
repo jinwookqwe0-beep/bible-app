@@ -34,6 +34,12 @@ enum Query {
         return t
     }
 
+    /// 권 이름의 적는 법. 요한1서는 요한일서로도 친다.
+    static func spellings(_ b: Book) -> [String] {
+        guard (62...64).contains(b.number) else { return [b.name] }
+        return [b.name, ["요한일서", "요한이서", "요한삼서"][b.number - 62]]
+    }
+
     static func initialsOf(_ s: String) -> String {
         String(s.map { c -> Character in
             guard let u = c.unicodeScalars.first?.value, (0xAC00...0xD7A3).contains(u) else { return c }
@@ -46,7 +52,8 @@ enum Query {
         var list: [(String, Int)] = []
         for b in Canon.books { list += [(b.name, b.number), (b.short, b.number), (initialsOf(b.name), b.number)] }
         list += [("마태", 40), ("마가", 41), ("누가", 42), ("요한", 43), ("계시록", 66),
-                 ("요한일서", 62), ("요한이서", 63), ("요한삼서", 64)]
+                 ("요한일서", 62), ("요한이서", 63), ("요한삼서", 64),
+                 (initialsOf("요한일서"), 62), (initialsOf("요한이서"), 63), (initialsOf("요한삼서"), 64)]
         return list.sorted { $0.0.count > $1.0.count }
     }()
 
@@ -94,12 +101,15 @@ extension Scripture {
             return result
         }
         if name.contains(where: { "ㄱ"..."ㅎ" ~= $0 }), name.allSatisfy({ ("ㄱ"..."ㅎ" ~= $0) || $0.isNumber }) {
-            let all = Canon.books.map { (number: $0.number, initials: Query.initialsOf($0.name)) }
-            result.books = all.filter { $0.initials.hasPrefix(name) }.map(\.number)
-                + all.filter { !$0.initials.hasPrefix(name) && $0.initials.contains(name) }.map(\.number)
+            let all = Canon.books.map { b in (number: b.number, initials: Query.spellings(b).map(Query.initialsOf)) }
+            let first = all.filter { $0.initials.contains { $0.hasPrefix(name) } }.map(\.number)
+            result.books = first + all.filter { !first.contains($0.number) && $0.initials.contains { $0.contains(name) } }.map(\.number)
             return result
         }
-        result.books = Canon.books.filter { $0.name.contains(name) || $0.short == name }.map(\.number)
+        let typed = q.filter { !$0.isWhitespace }     // 치는 중인 "요한일"도 잡는다
+        result.books = Canon.books.filter { b in
+            b.short == name || Query.spellings(b).contains { $0.contains(name) || $0.contains(typed) }
+        }.map(\.number)
         for (b, chapters) in books.enumerated() {
             for (c, chapter) in chapters.enumerated() {
                 for v in chapter.verses where v.kind == .normal && v.text.range(of: q, options: .literal) != nil {

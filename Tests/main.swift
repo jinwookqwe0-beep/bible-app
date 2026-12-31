@@ -412,6 +412,62 @@ do {
     check(e.lastExport == Store.ExportInfo(at: e.now, counts: phone.counts), "마지막 내보내기")
 }
 
+// MARK: 검토에서 나온 것
+do {
+    check(text.search("ㅇㅎㅇㅅ").books.contains(62) && text.search("요한일").books == [62], "요한일서 첫소리와 치는 중")
+    check(text.search("ㅇㅎㅇㅅ 2").place == .chapter(ChapterRef(62, 2)) || text.search("ㅇㅎㅇㅅ 2").place == .chapter(ChapterRef(63, 1)), "요한일서 첫소리 자리")
+
+    // 되살리기 뒤에 쓴 기록은 되돌리기가 지우지 않는다
+    set(hour: 12, day: 1)
+    let src = open("u0"); must { try src.paint([Ref(1, 1, 1)]) }
+    let backup = must { try src.export() }
+    let u = open("u1")
+    must { try u.importBackup(backup) }
+    must { try u.importBackup(backup) }
+    check(u.canUndoRestore, "되살린 직후(같은 것을 또 가져와도)")
+    must { try u.addMemo([Ref(1, 1, 2)], "되살린 뒤") }
+    check(!u.canUndoRestore, "다른 것을 쓰면 되돌리기 끝")
+    must { try u.undoRestore() }
+    check(u.records.memos.count == 1 && u.highlighted.count == 1, "뒤에 쓴 것 그대로")
+
+    // 한 줄만 켜진 상태가 안 생긴다
+    let a = open("l1"), b = open("l2"), r = Ref(2, 2, 2)
+    must { try a.setLine(r, "처음") }
+    let first = must { try a.export() }
+    must { try b.importBackup(first) }
+    tick(); must { try a.erase([r]) }
+    tick(); must { try b.setLine(r, "B가 고침") }
+    var m = a.records.merged(with: b.records)
+    check(m == b.records.merged(with: a.records) && m.highlights[r.key]!.off == false && m.lines[r.key]!.text == "B가 고침", "나중에 고친 한 줄은 칠과 함께")
+    check(m.merged(with: a.records) == m && m.merged(with: b.records) == m, "두 번 합치기")
+    let c = open("l3"), d = open("l4"), q = Ref(3, 3, 3)
+    must { try c.paint([q]); try d.importBackup(c.export()) }
+    tick(); must { try d.setLine(q, "D만 아는 한 줄") }
+    tick(); must { try c.erase([q]) }
+    m = c.records.merged(with: d.records)
+    check(m == d.records.merged(with: c.records) && m.highlights[q.key]!.off && m.lines[q.key]!.off, "모르는 한 줄도 칠과 함께 꺼짐")
+    check(m.merged(with: d.records) == m, "두 번 합치기 2")
+
+    // 1일에 쓰고 2일에 고친 뒤 1일 사본을 가져와도 메모 하나
+    set(hour: 12, day: 1)
+    let e = open("day")
+    let id = must { try e.addMemo([r], "가") }!
+    must { try e.editMemo(id, text: "가나") }
+    set(hour: 12, day: 2)
+    must { try e.editMemo(id, text: "가나다"); try e.editMemo(id, text: "가나다라") }
+    must { try e.importBackup(Data(contentsOf: dir("day/copies/day-2027-03-01.json"))) }
+    check(e.records.memos.count == 1 && e.records.memos[id]!.text == "가나다라", "지난 날 사본")
+
+    // 양쪽에서 똑같이 고치면 중간 저장이 달라도 하나
+    let f = open("same1"), g = open("same2")
+    let sid = must { try f.addMemo([r], "원글") }!
+    let exported = must { try f.export() }
+    must { try g.importBackup(exported); try f.editMemo(sid, text: "결과"); _ = try f.export()
+           try g.editMemo(sid, text: "중간"); _ = try g.export(); try g.editMemo(sid, text: "결과") }
+    m = f.records.merged(with: g.records)
+    check(m.memos.count == 1 && m == g.records.merged(with: f.records) && m.merged(with: g.records) == m, "같은 글은 하나")
+}
+
 // MARK: 진짜 본문 (바깥 경로)
 let realPath = ProcessInfo.processInfo.environment["BIBLE_JSON"]
 if let path = realPath {

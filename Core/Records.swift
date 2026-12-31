@@ -28,7 +28,9 @@ struct Memo: Item {
         var seen = Set(x.history).union(y.history)
         if x.rev != y.rev {
             let xAfter = x.history.contains(y.rev), yAfter = y.history.contains(x.rev)
-            if xAfter != yAfter {
+            if x.text == y.text && x.verses == y.verses {
+                seen.formUnion([x.rev, y.rev])
+            } else if xAfter != yAfter {
                 // 한쪽만 고침: 내용은 뒤 판, 지움/되살림은 늦은 쪽
                 let late = keep
                 keep = xAfter ? x : y
@@ -118,6 +120,10 @@ struct Records: Codable, Equatable {
         r.lines.merge(o.lines, uniquingKeysWith: Records.newer)
         r.memos = Self.mergedMemos(memos, o.memos)
         r.reads.merge(o.reads, uniquingKeysWith: Records.newer)
+        for (k, l) in r.lines where !l.off {
+            if let h = r.highlights[k], h.off, l.at <= h.at { r.lines[k] = Line(at: h.at, off: true, text: l.text) }
+            else if let h = r.highlights[k], h.off { r.highlights[k] = Flag(at: l.at, off: false) }
+        }
         r.plan = one(plan, o.plan)
         r.today = one(today, o.today)
         return r
