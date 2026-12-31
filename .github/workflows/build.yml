@@ -145,12 +145,16 @@ jobs:
       - name: Select newest Xcode
         run: bash ci/xcode.sh
 
-      - name: Boot simulator and install
+      - name: Boot simulator
         id: boot
         timeout-minutes: 10
+        run: bash ci/boot.sh
+
+      # boot.sh가 남긴 UDID는 다음 단계부터 보인다
+      - name: Install
+        id: install
+        timeout-minutes: 5
         run: |
-          bash ci/boot.sh
-          . <(grep '^UDID=' "$GITHUB_ENV")
           tar -xf sim-app.tar
           xcrun simctl install "$UDID" Bible.app
           # 첫 실행이 느려 사진·녹화가 앞서지 않게
@@ -201,7 +205,7 @@ jobs:
       - name: Verdict
         if: always()
         env:
-          RESULTS: boot=${{ steps.boot.outcome }} demo=${{ steps.demo.outcome }} frames=${{ steps.frames.outcome }}
+          RESULTS: boot=${{ steps.boot.outcome }} install=${{ steps.install.outcome }} demo=${{ steps.demo.outcome }} frames=${{ steps.frames.outcome }}
         run: bash ci/verdict.sh
 
   ui:

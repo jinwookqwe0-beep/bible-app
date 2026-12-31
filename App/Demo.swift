@@ -28,7 +28,7 @@ final class Demo {
         let library = model.library
         model.loadText {
             if scene == "loading" { Thread.sleep(forTimeInterval: 6) }
-            if scene == "missing" || scene == "install-good" { return }
+            if scene.hasPrefix("missing") || scene == "install-good" { return }
             try? FileManager.default.createDirectory(at: library.folder, withIntermediateDirectories: true)
             try? (scene.hasPrefix("invalid") ? Data("{".utf8) : DemoText.data()).write(to: library.file)
         }
@@ -58,7 +58,7 @@ final class Demo {
                 await loading()
             } else {
                 await waitForText()
-                if !["parts", "tab-plan", "tab-memo", "sheet", "sheet-push", "toast"].contains(scene) { root.select(.bible) }
+                if !["parts", "tab-plan", "tab-memo", "sheet", "sheet-push"].contains(scene) { root.select(.bible) }
                 await wait(Double(Launch.value("-delay") ?? "") ?? 1.5)
                 await run()
             }
@@ -151,6 +151,7 @@ final class Demo {
         case "toast-plain": ToastView.show("복사했어요", in: root.view, stays: true)
         case "missing", "invalid": await noText()
         case "install-bad": await installBad()
+        case "missing-bad": await missingBad()
         case "install-good": await installGood()
         case "psalm-top": await open(19, 119)
         case "psalm-mid": await open(19, 119); await scrollTo(verse: 88, screenY: 200)
@@ -237,6 +238,14 @@ final class Demo {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("pick-\(UUID().uuidString).json")
         try? data.write(to: url)
         return url
+    }
+
+    /// 본문이 없을 때 잘못된 파일을 고르면 "읽지 못했어요"와 까닭
+    private func missingBad() async {
+        reader.install(from: file(Data("{".utf8)))
+        await wait(1.5)
+        if case .missing = model.textState {} else { check(false, "본문 없음이 바뀜") }
+        check(!reader.missing.isHidden && reader.missing.isInvalid, "잘못됐다는 화면이 아님")
     }
 
     private func installBad() async {

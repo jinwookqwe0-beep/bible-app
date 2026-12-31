@@ -24,6 +24,8 @@
 2 shot  interrupt      -                       interrupt
 2 video pick-video     -                       picked      -delay 6
 2 video memo-video     -                       memo        -delay 6
+# 칠하는 순간에 본문이 깜빡이지 않는지 녹화로 본다
+2 video paint-video    -                       painted     -delay 6
 # 껐다 켜기: 두 줄은 이 순서로 같은 작업에서 돈다
 2 shot  keep-write     -                       keep-write  -store kept
 2 shot  keep-check     -                       keep-check  -store kept -keep 1
@@ -44,6 +46,7 @@
 3 shot  invalid-dark   -                       invalid     -theme dark
 3 shot  install-good   -                       install-good
 3 shot  install-bad    -                       install-bad
+3 shot  missing-bad    -                       missing-bad
 3 shot  loading        -                       loading
 3 shot  psalm-top      -                       psalm-top
 3 shot  psalm-mid      -                       psalm-mid

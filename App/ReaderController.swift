@@ -141,7 +141,7 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
         topBar.isHidden = content == nil
         fade.isHidden = content == nil
         switch model.textState {
-        case .missing: missing.show(invalid: false, why: missingWhy)
+        case .missing: missing.show(invalid: missingWhy != nil, why: missingWhy)    // 고른 파일이 잘못됐으면 그렇게 말한다
         case .invalid(let why): missing.show(invalid: true, why: missingWhy ?? why)
         case .loading, .ready: break
         }

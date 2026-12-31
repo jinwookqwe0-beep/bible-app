@@ -101,9 +101,9 @@ final class PageView: UIView {
         flow = f
         // 마지막 절도 절 메뉴 위로 올라올 수 있게 아래를 비워 둔다
         frame = CGRect(x: 0, y: 0, width: width, height: (baseline(f.lineCount - 1) + 360).rounded(.up))
-        strips.values.forEach { $0.removeFromSuperview() }
-        strips = [:]
+        // 있는 띠는 버리지 않고 다시 그린다. 새로 만들면 빈 화면에서 옅게 떠올라 깜빡인다.
         tile(visible)
+        strips.values.forEach { $0.setNeedsDisplay() }
         updateAccessibility()
     }
 
@@ -118,11 +118,15 @@ final class PageView: UIView {
             strip.removeFromSuperview()
             strips[i] = nil
         }
-        for i in from...to where strips[i] == nil {
-            let y = CGFloat(i) * h
-            let strip = StripView(page: self, frame: CGRect(x: 0, y: y, width: bounds.width, height: min(h, bounds.height - y)))
-            addSubview(strip)
-            strips[i] = strip
+        for i in from...to {
+            let y = CGFloat(i) * h, frame = CGRect(x: 0, y: y, width: bounds.width, height: min(h, bounds.height - y))
+            if let strip = strips[i] {
+                if strip.frame != frame { strip.frame = frame }
+            } else {
+                let strip = StripView(page: self, frame: frame)
+                addSubview(strip)
+                strips[i] = strip
+            }
         }
         maxStrips = max(maxStrips, strips.count)
     }

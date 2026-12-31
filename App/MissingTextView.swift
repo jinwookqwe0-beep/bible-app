@@ -20,8 +20,11 @@ final class MissingTextView: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    private(set) var isInvalid = false
+
     /// invalid: 파일은 있는데 잘못됨. why: 까닭(있으면 아래에 작게)
     func show(invalid: Bool, why: String?) {
+        isInvalid = invalid
         title.text = invalid ? "본문 파일을 읽지 못했어요" : "아직 성경 본문이 없어요"
         let p = NSMutableParagraphStyle()
         p.minimumLineHeight = 21 * Theme.scale
