@@ -5,13 +5,42 @@ import UIKit
 @MainActor
 final class Demo {
     private let scene: String
-    private let reader: ReaderController
+    private let model: AppModel
+    private let root: RootController
+    private var reader: ReaderController { root.reader }
     private var failures: [String] = []
     private var keyboard: CGRect?
 
-    init(scene: String, reader: ReaderController) {
+    /// 시연용 앱: 지어낸 본문, 임시 폴더와 설정, 멈춘 시계(2027년 3월 13일 토요일 오전 9:41, 한국 시간)
+    static func launch(scene: String, window: UIWindow) {
+        var seoul = Calendar(identifier: .gregorian)
+        seoul.timeZone = TimeZone(identifier: "Asia/Seoul")!
+        let now = seoul.date(from: DateComponents(year: 2027, month: 3, day: 13, hour: 9, minute: 41))!
+        let tmp = FileManager.default.temporaryDirectory
+        let keep = Launch.value("-keep") == "1"             // 껐다 켜기의 둘째 실행
+        let records = tmp.appendingPathComponent("demo-\(Launch.value("-store") ?? UUID().uuidString)")
+        if !keep { try? FileManager.default.removeItem(at: records) }
+        let defaults = UserDefaults(suiteName: "bible.demo")!
+        if !keep { defaults.removePersistentDomain(forName: "bible.demo") }
+        let textFolder = tmp.appendingPathComponent("demo-text-\(UUID().uuidString)")
+        let model = AppModel(records: records, text: textFolder, defaults: defaults, clock: { now }, calendar: seoul)
+        if !keep { model.lastPlace = ChapterRef(8, 1) }
+        let library = model.library
+        model.loadText {
+            if scene == "loading" { Thread.sleep(forTimeInterval: 6) }
+            if scene == "missing" || scene == "install-good" { return }
+            try? FileManager.default.createDirectory(at: library.folder, withIntermediateDirectories: true)
+            try? (scene.hasPrefix("invalid") ? Data("{".utf8) : DemoText.data()).write(to: library.file)
+        }
+        let root = RootController(model: model)
+        window.rootViewController = scene == "parts" ? PartsController() : root
+        Demo(scene: scene, model: model, root: root).start()
+    }
+
+    private init(scene: String, model: AppModel, root: RootController) {
         self.scene = scene
-        self.reader = reader
+        self.model = model
+        self.root = root
         let center = NotificationCenter.default
         center.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { [weak self] note in
             let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
@@ -22,13 +51,26 @@ final class Demo {
         }
     }
 
-    func start() {
+    private func start() {
         // Task가 self를 붙들어 시연이 끝날 때까지 산다
         Task {
-            await wait(Double(Launch.value("-delay") ?? "") ?? 1.5)
-            await run()
+            if scene == "loading" {
+                await loading()
+            } else {
+                await waitForText()
+                if !["parts", "tab-plan", "tab-memo", "sheet", "sheet-push", "toast"].contains(scene) { root.select(.bible) }
+                await wait(Double(Launch.value("-delay") ?? "") ?? 1.5)
+                await run()
+            }
             finish()
         }
+    }
+
+    private func waitForText() async {
+        for _ in 0..<600 {
+            if case .loading = model.textState { await wait(0.1) } else { return }
+        }
+        check(false, "본문을 60초 안에 못 읽음")
     }
 
     private func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
@@ -36,9 +78,10 @@ final class Demo {
     private func check(_ ok: Bool, _ name: String) { if !ok { failures.append(name) } }
 
     private func finish() {
-        let size = reader.view.bounds.size
+        let size = root.view.window?.bounds.size ?? UIScreen.main.bounds.size
         let text = (failures.isEmpty ? "PASS" : "FAIL: " + failures.joined(separator: ", "))
             + "\n화면 \(Int(size.width))x\(Int(size.height))\n"
+            + String(format: "본문 읽기 %.2f초, 띠 최대 %d\n", model.loadSeconds, reader.isViewLoaded ? reader.page.maxStrips : 0)
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         try? text.write(to: folder.appendingPathComponent("result-\(Launch.value("-out") ?? scene).txt"),
                         atomically: true, encoding: .utf8)
@@ -87,18 +130,215 @@ final class Demo {
 
     private func run() async {
         check(Theme.fontsLoaded, "마루 부리를 못 읽음")
-        check(reader.store != nil, "기록 폴더를 못 엶")
+        check(model.store != nil, "기록 폴더를 못 엶")
         switch scene {
-        case "read": break
+        case "parts", "idle", "read", "tab-plan": break
+        case "tab-memo": press(root.bar, label: "메모"); await wait(0.6); check(root.tab == .memo, "메모 탭이 안 열림")
+        case "bar-hidden": root.setBarHidden(true); await wait(0.6)
         case "before": await scrollTo(verse: 7, screenY: 200)      // picked와 겹쳐 볼 고르기 전 화면
         case "picked": await picked()
-        case "painted": await painted()
+        case "painted":
+            await painted()
+            root.setBarHidden(true)          // 막대가 없던 앞 판 사진과 본문 자리를 견주려고
+            await wait(0.6)
         case "repick": await repick(9)          // 칠한 절을 다시 고른 메뉴(한 줄 없음)
         case "repick-line": await repick(10)    // 한 줄 있음
         case "memo": await memo()
         case "interrupt": await interrupt()
+        case "sheet": await searchSheet()
+        case "sheet-push": await settingsSheet()
+        case "toast": ToastView.show("메모를 지웠어요", in: root.view, stays: true, undo: {})
+        case "toast-plain": ToastView.show("복사했어요", in: root.view, stays: true)
+        case "missing", "invalid": await noText()
+        case "install-bad": await installBad()
+        case "install-good": await installGood()
+        case "psalm-top": await open(19, 119)
+        case "psalm-mid": await open(19, 119); await scrollTo(verse: 88, screenY: 200)
+        case "psalm-end": await psalmSweep()
+        case "psalm-seam": await seam()
+        case "long-verse": await longVerse()
+        case "title": await open(19, 23)
+        case "none-same": await noneSame()
+        case "keep-write": await keepWrite()
+        case "keep-check": await keepCheck()
         default: check(false, "모르는 장면 \(scene)")
         }
+    }
+
+    private func press(_ view: UIView, label: String) {
+        func find(_ v: UIView) -> UIControl? {
+            if let c = v as? UIControl, c.accessibilityLabel == label { return c }
+            for s in v.subviews { if let found = find(s) { return found } }
+            return nil
+        }
+        guard let control = find(view) else { return check(false, "\(label) 단추 없음") }
+        press(control)
+    }
+
+    private func open(_ book: Int, _ chapter: Int) async {
+        reader.open(ChapterRef(book, chapter))
+        await wait(0.6)
+        check(reader.page.chapter == ChapterRef(book, chapter), "장이 안 열림")
+    }
+
+    private func searchSheet() async {
+        press(root.bar.searchButton)
+        await wait(1)
+        check(root.sheet?.isOpen == true, "찾기 창이 안 열림")
+    }
+
+    /// 창 안에서 다음 화면으로 넘어갔다가 돌아오고 다시 넘어간다(설정 → 백업)
+    private func settingsSheet() async {
+        let width = root.view.bounds.width
+        func page(_ title: String, back: Bool) -> UIView {
+            let v = UIView()
+            let label = (back ? TextStyle.title : TextStyle.big).label(title, color: Theme.ink)
+            label.sizeToFit()
+            label.center = CGPoint(x: back ? width / 2 : 20 + label.bounds.width / 2, y: 44)
+            v.addSubview(label)
+            let close = RoundButton(.close, label: "닫기", iconSize: 15)
+            close.center = CGPoint(x: width - 38, y: 44)
+            v.addSubview(close)
+            if back {
+                let button = RoundButton(.left, label: "설정으로", iconSize: 16)
+                button.center = CGPoint(x: 38, y: 44)
+                v.addSubview(button)
+            }
+            return v
+        }
+        let first = page("설정", back: false)
+        var y: CGFloat = 92
+        for row in [RowView("읽은 곳 고치기", value: "창세기 11장까지"), RowView("백업", value: "오늘 오전 9:41"),
+                    RowView("글자와 화면", value: "아이폰대로"), RowView("본문과 글꼴 정보", line: false)] {
+            row.frame = CGRect(x: 20, y: y, width: width - 40, height: RowView.height)
+            first.addSubview(row)
+            y += RowView.height
+        }
+        let sheet = SheetView.present(first, in: root.view, height: 556)
+        await wait(1)
+        sheet.push(page("백업", back: true))
+        await wait(1)
+        check(first.isHidden, "다음 화면이 안 넘어옴")
+        sheet.pop()
+        await wait(1)
+        check(!first.isHidden && first.superview != nil, "앞 화면으로 안 돌아옴")
+    }
+
+    private func noText() async {
+        check(!reader.missing.isHidden && reader.scroll.isHidden, "본문 없음 화면이 아님")
+        if scene == "invalid" {
+            if case .invalid = model.textState {} else { check(false, "잘못됨으로 보지 않음") }
+        } else {
+            if case .missing = model.textState {} else { check(false, "없음으로 보지 않음") }
+        }
+    }
+
+    private func file(_ data: Data) -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("pick-\(UUID().uuidString).json")
+        try? data.write(to: url)
+        return url
+    }
+
+    private func installBad() async {
+        let before = model.scripture?.verseCount
+        reader.install(from: file(Data("{".utf8)))
+        await wait(1.5)
+        check(before != nil && model.scripture?.verseCount == before, "잘못된 파일이 본문을 건드림")
+        check((try? model.library.current())?.verseCount == before, "본문 파일이 바뀜")
+    }
+
+    private func installGood() async {
+        check(!reader.missing.isHidden, "본문 없음 화면이 아님")
+        reader.install(from: file(DemoText.data()))
+        for _ in 0..<100 where model.scripture == nil { await wait(0.1) }
+        await wait(0.5)
+        check(reader.missing.isHidden && !reader.scroll.isHidden && reader.page.flow != nil, "고른 본문이 안 보임")
+    }
+
+    /// 처음부터 끝까지 훑으며 띠가 다섯을 넘지 않는지 센다
+    private func psalmSweep() async {
+        await open(19, 119)
+        let end = reader.scroll.contentSize.height - reader.scroll.bounds.height
+        check(end > 8000, "긴 장이 아님(\(Int(end)))")
+        for y in Array(stride(from: 0, to: end, by: 400)) + [end] {
+            reader.scroll.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+            await wait(0.05)
+            check((1...5).contains(reader.page.subviews.count), "띠 \(reader.page.subviews.count)개")
+        }
+    }
+
+    /// 칠, 밑줄, 옅어짐이 띠 경계(2700pt)에 걸치게
+    private func seam() async {
+        await open(19, 119)
+        guard let first = reader.page.verses.map(\.number).first(where: { (reader.page.point(ofVerse: $0)?.y ?? 0) > 2640 }),
+              first > 3 else { return check(false, "경계의 절을 못 찾음") }
+        reader.scroll.setContentOffset(CGPoint(x: 0, y: 2700 - 330), animated: false)
+        await wait(0.5)
+        await press(verse: first - 2)
+        await press(verse: first - 1)
+        press(reader.tray.paintButton)
+        await wait(0.9)
+        await press(verse: first)
+        await press(verse: first + 1)
+        check(reader.selection.sorted == [first, first + 1], "경계의 절을 못 고름")
+    }
+
+    private func longVerse() async {
+        await open(DemoText.longVerse.book, DemoText.longVerse.chapter)
+        await scrollTo(verse: DemoText.longVerse.verse, screenY: 200)
+        await press(verse: DemoText.longVerse.verse)
+        check(reader.selection.sorted == [DemoText.longVerse.verse], "긴 절을 못 고름")
+    }
+
+    private func noneSame() async {
+        await open(DemoText.noneVerse.book, DemoText.noneVerse.chapter)
+        await scrollTo(verse: DemoText.noneVerse.verse, screenY: 300)
+        await press(verse: DemoText.sameVerse.verse)
+        check(reader.selection.sorted == [DemoText.sameVerse.verse], "상동을 못 고름")
+        press(reader.tray.closeButton)
+        await wait(0.9)
+    }
+
+    // MARK: 껐다 켜기
+
+    private let keptLine = "먼저 온 사람보다 멀리서 온 사람", keptMemo = "시연 메모"
+
+    private func keepWrite() async {
+        await painted()
+        do { try model.write { try $0.setRead(ChapterRef(8, 1), true) } } catch { check(false, "읽음 저장 실패") }
+        model.lastPlace = ChapterRef(19, 23)
+        await wait(0.5)
+        checkKept()
+    }
+
+    private func keepCheck() async {
+        check(model.lastPlace == ChapterRef(19, 23), "마지막 자리가 안 남음")
+        checkKept()
+        await open(8, 1)
+        await scrollTo(verse: 9, screenY: 260)
+        check(reader.page.highlighted == [9, 10] && reader.page.marks[10] == [.line, .memo], "화면에 칠과 표시가 없음")
+    }
+
+    private func checkKept() {
+        guard let store = model.store else { return check(false, "기록 없음") }
+        check(store.isRead(ChapterRef(8, 1)), "읽음")
+        check(store.highlighted == [Ref(8, 1, 9), Ref(8, 1, 10)], "칠")
+        check(store.line(Ref(8, 1, 10)) == keptLine, "한 줄")
+        check(store.records.memos.values.filter { !$0.off }.map(\.text) == [keptMemo], "메모")
+    }
+
+    /// 본문을 읽는 동안에도 탭이 바뀌는지
+    private func loading() async {
+        await wait(1.5)
+        for (label, tab) in [("메모", Tab.memo), ("성경", .bible), ("통독", .plan), ("성경", .bible)] {
+            press(root.bar, label: label)
+            await wait(0.4)
+            check(root.tab == tab, "\(label) 탭이 안 바뀜")
+        }
+        if case .loading = model.textState {} else { check(false, "읽는 중이 아닐 때 눌렀음") }
+        await waitForText()
+        await wait(0.5)
+        check(reader.page.flow != nil && !reader.scroll.isHidden, "읽은 뒤에 본문이 안 보임")
     }
 
     private func picked() async {
@@ -125,10 +365,11 @@ final class Demo {
         await wait(0.9)
         check(reader.page.highlighted == [9, 10], "칠이 안 남음")
         do {
-            try reader.store?.setLine(Ref(Sample.book, Sample.chapter, 10), "먼저 온 사람보다 멀리서 온 사람")
-            try reader.store?.addMemo([Ref(Sample.book, Sample.chapter, 9), Ref(Sample.book, Sample.chapter, 10)], "시연 메모")
+            try model.write { store in
+                try store.setLine(Ref(8, 1, 10), keptLine)
+                try store.addMemo([Ref(8, 1, 9), Ref(8, 1, 10)], keptMemo)
+            }
         } catch { check(false, "저장 실패") }
-        reader.rebuild()
         await wait(0.5)
         check(reader.page.marks[10] == [.line, .memo], "말풍선·쪽지가 안 붙음")
         if let p = reader.page.point(ofMark: .line, verse: 10) {
@@ -180,7 +421,7 @@ final class Demo {
         reader.memo.textView.insertText("멀리서 온 아이에게 먼저 건넨 물 한 바가지. 기다린 시간이 길수록 목마름이 깊어진다는 말을 오래 생각했다. 나누어 마신 물이 마을을 바꾸었다.")
         await wait(1)
         checkKeyboard()
-        check(reader.store?.records.memos.count == 1, "메모가 저장되지 않음")
+        check(model.store?.records.memos.count == 1, "메모가 저장되지 않음")
     }
 
     /// 움직이는 중에 닫으면 지금 자리에서 돌아가고, 자판이 뒤늦게 뜨지 않는다
@@ -194,7 +435,7 @@ final class Demo {
         check(reader.selection.sorted == [9], "닫히는 중에 누른 절이 안 골라짐")
         await wait(2)
         check(reader.memo.isHidden && keyboard == nil && !reader.memo.textView.isFirstResponder, "닫은 뒤에 창이나 자판이 남음")
-        check(reader.store?.records.memos.isEmpty == true, "아무것도 안 쓴 메모가 남음")
+        check(model.store?.records.memos.isEmpty == true, "아무것도 안 쓴 메모가 남음")
         press(reader.tray.closeButton)
         await wait(0.9)
         await openMemo()

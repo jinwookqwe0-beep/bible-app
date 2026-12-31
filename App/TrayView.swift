@@ -22,8 +22,6 @@ final class TrayView: UIView {
 
         titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
         titleLabel.textColor = Theme.ink
-        closeButton.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .medium)), for: .normal)
-        closeButton.tintColor = Theme.ink
         closeButton.backgroundColor = Theme.pale
         closeButton.layer.cornerRadius = 16
         closeButton.accessibilityLabel = "닫기"
@@ -78,6 +76,7 @@ final class TrayView: UIView {
 
     func show(title: String, painted: Bool, hasLine: Bool) {
         titleLabel.text = title
+        closeButton.setImage(Icon.close.image(size: 15, color: Theme.ink.resolvedColor(with: traitCollection)), for: .normal)
         let big = Theme.scale >= 1.3
         choices.axis = big ? .vertical : .horizontal
         choices.spacing = big ? 8 : 10
@@ -90,18 +89,16 @@ final class TrayView: UIView {
               painted ? (hasLine ? "한 줄도 지워져요" : "노란 표시만 없애요") : "본문에 바로 표시",
               swatch(scale: z), scale: z)
         style(memoButton, "메모로 빼기", "따로 길게 쓰기",
-              NoteIcon.image(size: 27, canvas: 26, color: Theme.accent.resolvedColor(with: traitCollection)), scale: z)
+              Icon.note.image(size: 27, color: Theme.accent.resolvedColor(with: traitCollection), canvas: 26), scale: z)
     }
 
     /// 그림은 만드는 순간의 색으로 굳으므로 이 화면의 밝게/어둡게를 따른다
     private func swatch(scale: CGFloat) -> UIImage {
         let fill = Theme.mark.resolvedColor(with: traitCollection), ink = Theme.ink.resolvedColor(with: traitCollection)
-        return UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { _ in
+        return UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { context in
             fill.setFill()
             UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: 26, height: 26), cornerRadius: 5).fill()
-            let attributes: [NSAttributedString.Key: Any] = [.font: Theme.maru(16 * scale), .foregroundColor: ink]
-            let size = ("가" as NSString).size(withAttributes: attributes)
-            ("가" as NSString).draw(at: CGPoint(x: 13 - size.width / 2, y: 13 - size.height / 2), withAttributes: attributes)
+            Ga.draw(in: context.cgContext, center: CGPoint(x: 13, y: 13), size: 16 * scale, color: ink)
         }.withRenderingMode(.alwaysOriginal)
     }
 }

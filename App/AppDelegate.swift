@@ -26,11 +26,15 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
         let w = UIWindow(windowScene: windowScene)
         if let theme = Launch.value("-theme") { w.overrideUserInterfaceStyle = theme == "dark" ? .dark : .light }
-        let demo = Launch.value("-demo")
-        let reader = ReaderController(demo: demo != nil)
-        w.rootViewController = reader
-        w.makeKeyAndVisible()
         window = w
-        if let demo { Demo(scene: demo, reader: reader).start() }
+        // 지어낸 글은 시연(-demo)에서만 만든다. 보통으로 켜면 본문 파일만 본다.
+        if let name = Launch.value("-demo") {
+            Demo.launch(scene: name, window: w)
+        } else {
+            let model = AppModel.standard()
+            model.loadText()
+            w.rootViewController = RootController(model: model)
+        }
+        w.makeKeyAndVisible()
     }
 }
