@@ -118,9 +118,11 @@ struct Motion {
     static let sheet = Motion(duration: 0.5, bounce: 0)       // 기본 창
 
     /// 움직이는 중에 다시 부르면 지금 자리에서 새 목표로 이어 간다. 동작 줄이기면 0.15초 옅게.
+    /// 방금 바꿔 놓은 값에서 시작해야 하면 fromCurrent를 끈다(켜 두면 화면의 옛 값에서 시작한다).
     @MainActor
-    func run(delay: TimeInterval = 0, velocity: CGFloat = 0, _ changes: @escaping () -> Void, done: ((Bool) -> Void)? = nil) {
-        let options: UIView.AnimationOptions = [.beginFromCurrentState, .allowUserInteraction]
+    func run(delay: TimeInterval = 0, velocity: CGFloat = 0, fromCurrent: Bool = true,
+             _ changes: @escaping () -> Void, done: ((Bool) -> Void)? = nil) {
+        let options: UIView.AnimationOptions = fromCurrent ? [.beginFromCurrentState, .allowUserInteraction] : .allowUserInteraction
         if Theme.reduceMotion {
             UIView.animate(withDuration: 0.15, delay: 0, options: options, animations: changes, completion: done)
         } else {

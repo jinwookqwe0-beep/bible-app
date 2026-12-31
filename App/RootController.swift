@@ -119,7 +119,7 @@ final class RootController: UIViewController {
         setBarHidden(false)
         plan.transform = CGAffineTransform(translationX: -width, y: 0)
         plan.isHidden = false
-        Motion.calm.run({
+        Motion.calm.run(fromCurrent: false, {
             plan.transform = .identity
             reading.transform = CGAffineTransform(translationX: width, y: 0)
         }, done: { _ in

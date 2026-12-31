@@ -402,7 +402,8 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
         animating = true
         if let tracking { startTracking(tracking) }
         offset = 0
-        Motion.calm.run(velocity: distance == 0 ? 0 : velocity / distance, { self.strip.frame.origin.x = 0 }, done: { _ in
+        Motion.calm.run(velocity: distance == 0 ? 0 : velocity / distance, fromCurrent: false,     // 칸을 바꿔 놓은 자리에서
+                        { self.strip.frame.origin.x = 0 }, done: { _ in
             guard turnNumber == self.generation else { return }
             self.animating = false
             self.stopTracking()
@@ -544,7 +545,7 @@ final class ReaderController: UIViewController, UITextViewDelegate, UIDocumentPi
             return showNote("저장하지 못했어요")
         }
         end.alpha = 0
-        Motion.brisk.run { self.end.alpha = 1 }
+        Motion.brisk.run(fromCurrent: false) { self.end.alpha = 1 }
     }
 
     // MARK: 막대와 머리

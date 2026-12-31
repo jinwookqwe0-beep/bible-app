@@ -441,8 +441,9 @@ final class Demo {
         check(root.currentTab == .plan && isRead(ChapterRef(1, 12)), "통독 화면으로 안 넘어감")
         press(root.bar, label: "성경")
         await wait(0.6)
+        reader.scroll.setContentOffset(.zero, animated: false)     // 시안처럼 내려 읽은 모양(작은 머리)으로
         await toEnd(602, finger: true)
-        check(reader.end.undoButton != nil && reader.end.goButtons.count == 1, "되돌리기 모양이 아님")
+        check(reader.end.undoButton != nil && reader.end.goButtons.count == 1 && root.barHidden, "되돌리기 모양이 아님")
     }
 
     // MARK: 손짓
