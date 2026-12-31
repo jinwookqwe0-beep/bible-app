@@ -129,6 +129,8 @@ final class UITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10), "한 줄 칸이 안 뜸")
         sleep(2)
         field.typeText("먼저 온 사람")
+        // 저장이 안 된 것인지 글이 안 써진 것인지 가른다
+        XCTAssertEqual(field.value as? String, "먼저 온 사람", "칸에 글이 안 써짐")
         app.buttons["완료"].firstMatch.tap()
         sleep(1)
         shot("ui-line")
