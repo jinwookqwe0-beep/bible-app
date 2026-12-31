@@ -1,0 +1,6 @@
+build/
+*.exe
+# 성경 본문은 저장소에 넣지 않는다
+본문/
+개역*.json
+bible*.json

@@ -1,0 +1,457 @@
+import Foundation
+
+var passed = 0, failed = 0
+func check(_ ok: Bool, _ name: String, line: Int = #line) {
+    if ok { passed += 1 } else { failed += 1; print("실패 (\(line)행): \(name)") }
+}
+@discardableResult
+func must<T>(_ body: () throws -> T) -> T {
+    do { return try body() } catch { print("예상 못 한 오류: \(error)"); exit(2) }
+}
+func throwsError(_ body: () throws -> Void) -> Bool { do { try body(); return false } catch { return true } }
+
+let fm = FileManager.default
+let root = fm.temporaryDirectory.appendingPathComponent("bible-test-\(UUID().uuidString)")
+must { try fm.createDirectory(at: root, withIntermediateDirectories: true) }
+func dir(_ n: String) -> URL { root.appendingPathComponent(n) }
+
+// MARK: 가짜 본문
+
+typealias Edit = (_ b: Int, _ c: Int, _ verses: inout [[String: Any]]) -> Void
+func fakeBible(verses count: Int = 20, long: Bool = false, edit: Edit = { _, _, _ in }) -> Data {
+    let books: [[String: Any]] = Canon.books.map { b in
+        let chapters: [[String: Any]] = (1...b.chapters).map { c in
+            var vs: [[String: Any]] = (1...count).map { v in
+                ["절": v, "글": "가짜 글 \(b.number)-\(c)-\(v)" + (long ? " 길이를 늘린 다른 판의 문장이 여기에 이어진다" : "")]
+            }
+            edit(b.number, c, &vs)
+            return ["장": c, "절": vs]
+        }
+        return ["번호": b.number, "이름": b.name, "장": chapters]
+    }
+    return must { try JSONSerialization.data(withJSONObject: ["이름": "가짜", "저작자표시": "시험용", "책": books]) }
+}
+
+let special = fakeBible { b, c, v in
+    guard b == 1, c == 1 else { return }
+    v[1]["글"] = "(없음)"; v[2]["글"] = "[없음]"; v[3]["글"] = "상동"; v[4]["글"] = "4절과 상동"
+    v[5]["글"] = "[1절과 같음]"; v[6]["글"] = "(앞절과 동일)"; v[7]["글"] = "8절과 같음"
+    v[8]["글"] = "가짜 문장인데 끝이 동일하시니라"; v[9]["글"] = "(괄호로 싸인 진짜 절 없음을 보고)"
+    v[10]["글"] = "이것은 없음 이라는 낱말".decomposedStringWithCanonicalMapping
+    v.remove(at: 14)
+}
+let text = must { try Scripture(data: special) }
+
+// MARK: 본문
+do {
+    check(Canon.books.count == 66 && Canon.chapters.count == 1189, "66권 1,189장")
+    let ch = text.chapter(ChapterRef(1, 1))!
+    func kind(_ n: Int) -> VerseKind { text.verse(Ref(1, 1, n))!.kind }
+    check(kind(2) == .none && kind(3) == .none, "없음")
+    check(kind(4) == .grouped(with: nil), "없음 절을 뿌리로 가리키는 상동")   // 3절이 없음
+    check(kind(5) == .grouped(with: nil), "4절과 상동 → 4절의 뿌리를 따라감")
+    check(kind(6) == .grouped(with: 1) && kind(7) == .grouped(with: 1), "묶임은 뿌리까지")
+    check(kind(8) == .grouped(with: nil), "뒤 절을 가리키는 표시")
+    check(kind(9) == .normal && kind(10) == .normal, "진짜 절은 보통")
+    check(ch.verses.count == 19 && text.missing == [Ref(1, 1, 15)], "건너뛴 번호는 보고만")
+    check(text.noneCount == 2 && text.groupedCount == 5 && text.verseCount == 1189 * 20 - 1, "절 수 보고")
+}
+
+func bad(_ name: String, _ data: Data) { check(throwsError { _ = try Scripture(data: data) }, "검사 탈락: \(name)") }
+func broke(_ t: String) -> Data { fakeBible(verses: 2) { b, c, v in if b == 5 && c == 3 { v[0]["글"] = t } } }
+bad("빈 절", broke("  "))
+bad("U+FFFD", broke("깨\u{FFFD}짐"))
+bad("제어 문자", broke("깨\u{0007}짐"))
+bad("번호 중복", fakeBible(verses: 3) { b, _, v in if b == 2 { v[1]["절"] = 1 } })
+bad("빈 장", fakeBible(verses: 2) { b, c, v in if b == 2 && c == 2 { v = [] } })
+bad("잘린 파일", special.prefix(special.count / 2))
+bad("0바이트", Data())
+do {
+    var json = must { try JSONSerialization.jsonObject(with: fakeBible(verses: 1)) } as! [String: Any]
+    var books = json["책"] as! [[String: Any]]
+    books.removeLast(); json["책"] = books
+    bad("65권", must { try JSONSerialization.data(withJSONObject: json) })
+    json = must { try JSONSerialization.jsonObject(with: fakeBible(verses: 1)) } as! [String: Any]
+    books = json["책"] as! [[String: Any]]
+    books[18]["장"] = Array((books[18]["장"] as! [Any]).dropLast()); json["책"] = books
+    bad("장 수 모자람", must { try JSONSerialization.data(withJSONObject: json) })
+}
+
+do {
+    let lib = TextLibrary(folder: dir("lib")), good = dir("good.json"), junk = dir("junk.json")
+    must { try special.write(to: good); try Data("{".utf8).write(to: junk) }
+    must { try lib.install(from: good) }
+    check(throwsError { try lib.install(from: junk) }, "나쁜 본문 거절")
+    check(must { try Data(contentsOf: lib.file) } == special, "쓰던 본문 그대로")
+    must { try fakeBible(verses: 3, long: true).write(to: good); try lib.install(from: good) }
+    check(must { try lib.current() }.verseCount == 1189 * 3, "바꿔 끼우기")
+}
+
+// MARK: 찾기
+do {
+    func s(_ q: String) -> SearchResult { text.search(q) }
+    check(s("룻").books == [8] && s("룻기").books.first == 8, "권 이름")
+    check(s("ㄹㄱ").books.first == 8 && s("ㄺ").books == s("ㄹㄱ").books, "첫소리와 붙은 자음")
+    check(s("ㄹㄱ").verses.isEmpty, "첫소리는 권만")
+    check(s("룻 1:16").place == .verse(Ref(8, 1, 16)), "룻 1:16")
+    check(s("룻1장16절").place == .verse(Ref(8, 1, 16)), "장 절")
+    check(s("룻기 1 16").place == .verse(Ref(8, 1, 16)), "빈칸")
+    check(s("ㄹㄱ 2").place == .chapter(ChapterRef(8, 2)), "첫소리 자리")
+    check(s("시 23편").place == .chapter(ChapterRef(19, 23)), "시 23편")
+    check(s("요한1서 2:3").place == .verse(Ref(62, 2, 3)) && s("요한일서 2:3").place == s("요한1서 2:3").place, "요한1서=요한일서")
+    check(s("요일 1").place == .chapter(ChapterRef(62, 1)) && s("요 3:16").place == .verse(Ref(43, 3, 16)), "약자")
+    check(s("요한 1").place == .chapter(ChapterRef(43, 1)), "요한 1")
+    check(s("요한일서").books == [62] && s("요한1서").books == [62], "권 이름 둘 다")
+    check(s("마태 5").place == .chapter(ChapterRef(40, 5)), "마태")
+    check(s("유 5").place == .verse(Ref(65, 1, 5)) && s("유 1").place == .chapter(ChapterRef(65, 1)), "한 장 권")
+    for q in ["룻 0", "룻 5", "룻 1:99", "룻 1:0", "룻 99999999999999999999", "룻 1:99999999999999999999"] {
+        check(s(q).place == .outOfRange(book: 8), "범위 밖: \(q)")
+    }
+    let none = s("없음").verses
+    check(none.contains(Ref(1, 1, 11)) && none.contains(Ref(1, 1, 10)), "낱말 없음은 진짜 절에서 (NFD 본문 포함)")
+    check(!none.contains(Ref(1, 1, 2)) && !none.contains(Ref(1, 1, 3)), "(없음) 표시는 안 나옴")
+    check(!s("상동").verses.contains(Ref(1, 1, 4)), "묶임 표시는 안 나옴")
+    check(s("낱말".decomposedStringWithCanonicalMapping).verses == [Ref(1, 1, 11)], "NFD 입력")
+    check(s("   ").verses.isEmpty && s("").books.isEmpty, "빈 입력")
+}
+
+// MARK: 기록
+var time = Date(timeIntervalSince1970: 1_800_000_000)
+var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(secondsFromGMT: 9 * 3600)!
+func open(_ n: String) -> Store { must { try Store(folder: dir(n), clock: { time }, calendar: cal) } }
+func tick(_ s: Double = 1) { time += s }
+func set(hour: Int, day: Int) { time = cal.date(from: DateComponents(year: 2027, month: 3, day: day, hour: hour))! }
+
+do {
+    set(hour: 12, day: 1)
+    let a = open("a")
+    check(a.status == .firstRun, "처음 실행")
+    let v = [Ref(8, 1, 16), Ref(8, 1, 18)]
+    must { try a.paint(v); try a.setLine(v[0], "한 줄") }
+    let memo = must { try a.addMemo([v[1], v[0], Ref(19, 23, 1)], "떨어진 절 메모") }!
+    check(must { try a.addMemo(v, "  \n") } == nil, "빈 메모는 안 남김")
+    check(a.highlighted == v && a.line(v[0]) == "한 줄", "칠과 한 줄")
+    must { try a.erase([v[0]]) }
+    check(a.highlighted == [v[1]] && a.line(v[0]) == nil, "칠 지우면 한 줄도")
+    must { try a.unerase([v[0]]) }
+    check(a.highlighted == v && a.line(v[0]) == "한 줄", "되돌리기")
+    must { try a.erase([v[0]]); try a.paint([v[0]]) }
+    check(a.line(v[0]) == nil, "새로 칠하면 옛 한 줄은 안 살아남")
+    must { try a.setLine(v[0], "둘째") }
+
+    // 시계가 뒤로 가도 새 시각은 이전보다 뒤
+    let before = a.records.memos[memo]!.at
+    time -= 100_000
+    must { try a.setMemo(memo, deleted: true) }
+    check(a.records.memos[memo]!.at == before + 1, "시각은 항상 뒤")
+    time += 100_000
+    must { try a.setMemo(memo, deleted: false) }
+    check(a.records.memos[memo]!.off == false, "지운 메모 되돌리기")
+
+    // 본문을 바꿔도 같은 절에 붙어 있고, 새 본문에 없는 절의 기록도 남는다
+    must { try a.paint([Ref(8, 1, 999)]) }
+    let other = must { try Scripture(data: fakeBible(long: true)) }
+    for r in v {
+        check(other.verse(r)!.number == r.verse && other.verse(r)!.text.contains("8-1-\(r.verse) "), "본문 바꿔도 같은 절")
+    }
+    check(open("a").records == a.records && other.verse(Ref(8, 1, 999)) == nil, "없는 절 기록 보존")
+
+    // 내보내고 빈 곳에 가져오면 똑같다
+    must { try a.setRead(ChapterRef(1, 1), true); try a.setPerDay(3) }
+    let backup = must { try a.export() }
+    let b = open("b")
+    must { try b.importBackup(backup) }
+    check(b.records == a.records, "내보내기 → 빈 곳")
+    must { try b.importBackup(backup) }
+    check(b.records == a.records, "두 번 가져와도 그대로")
+    check((must { try fm.contentsOfDirectory(atPath: dir("b/copies").path) }).contains { $0.hasPrefix("import-") }, "가져오기 전 사본")
+
+    // 지운 것은 옛 백업으로 되살아나지 않는다
+    tick()
+    must { try a.setMemo(memo, deleted: true); try a.erase(v); try a.setRead(ChapterRef(1, 1), false) }
+    let kept = a.records
+    must { try a.importBackup(backup) }
+    check(a.records == kept, "옛 백업으로 안 되살아남")
+
+    // 두 기록 합치기
+    let c = open("c"), d = open("d")
+    must { try c.importBackup(backup); try d.importBackup(backup) }
+    tick()
+    must { try c.paint([Ref(1, 2, 3)]); try c.editMemo(memo, text: "C가 고침") }
+    let onlyC = must { try c.addMemo([Ref(2, 1, 1)], "C 메모") }!
+    tick()
+    let onlyD = must { try d.addMemo([Ref(3, 1, 1)], "D 메모") }!
+    must { try d.editMemo(memo, text: "D가 늦게 고침"); try d.setRead(ChapterRef(1, 2), true) }
+    let x = c.records.merged(with: d.records), y = d.records.merged(with: c.records)
+    check(x == y, "A+B = B+A")
+    check(x.merged(with: c.records) == x && x.merged(with: x) == x, "다시 합쳐도 그대로")
+    check(x.memos[onlyC] != nil && x.memos[onlyD] != nil && x.highlights["1.2.3"] != nil && x.reads["1.2"] != nil, "잃는 것 없음")
+    check(Set([x.memos[memo]!.text] + x.memos.filter { $0.key.hasPrefix("\(memo)~") }.values.map(\.text)) == ["C가 고침", "D가 늦게 고침"], "갈라진 메모는 둘 다")
+
+    // 시각이 같고 내용이 다를 때도 순서가 정해짐
+    var p = Records(), q = Records()
+    p.lines["1.1.1"] = Line(at: 5, off: false, text: "가"); q.lines["1.1.1"] = Line(at: 5, off: false, text: "나")
+    p.highlights["1.1.1"] = Flag(at: 5, off: false); q.highlights["1.1.1"] = Flag(at: 5, off: true)
+    check(p.merged(with: q) == q.merged(with: p) && p.merged(with: q).highlights["1.1.1"]!.off, "동시각")
+
+    // 가져오기 거절
+    let was = d.records
+    for (name, data) in [("0바이트", Data()), ("잘림", backup.prefix(backup.count / 2)),
+                         ("새 판", Data(#"{"version":2,"items":[]}"#.utf8)),
+                         ("큰 시각", Data(#"{"version":1,"savedAt":0,"records":{"highlights":{"1.1.1":{"at":9223372036854775807,"off":false}},"lines":{},"memos":{},"reads":{}}}"#.utf8))] {
+        check(throwsError { try d.importBackup(data) }, "가져오기 거절: \(name)")
+    }
+    check(d.records == was && open("d").records == was, "거절 뒤 그대로")
+}
+
+// MARK: 안전
+func mainFile(_ n: String) -> URL { dir(n).appendingPathComponent("records.json") }
+func list(_ n: String) -> [String] { ((try? fm.contentsOfDirectory(atPath: dir(n).path)) ?? []).sorted() }
+func seeded(_ n: String) -> Records {
+    let s = open(n)
+    must { try s.paint([Ref(1, 1, 1)]) }
+    return s.records
+}
+do {
+    set(hour: 12, day: 1)
+    let want = seeded("s1")
+    check(list("s1/copies") == ["day-2027-03-01.json"], "첫 저장 뒤 사본")
+
+    must { try fm.removeItem(at: mainFile("s1")) }
+    var s = open("s1")
+    check(s.status == .restoredMissing && s.records == want, "본 파일 없음 → 사본")
+
+    for (name, data) in [("잘림", must { try s.export() }.prefix(40)), ("0바이트", Data())] {
+        must { try data.write(to: mainFile("s1")) }
+        s = open("s1")
+        if case .restoredBroken(let url) = s.status {
+            check(s.records == want && must { try Data(contentsOf: url) } == data, "\(name): 살리고 따로 남김")
+        } else { check(false, "\(name): \(s.status)") }
+    }
+    check(list("s1/broken").count == 2, "깨진 파일 둘")
+
+    // 새 판: 열지 않고 그대로
+    let newer = Data(#"{"version":2,"savedAt":9999999999999,"x":1}"#.utf8)
+    must { try newer.write(to: mainFile("s1")) }
+    check(throwsError { _ = try Store(folder: dir("s1"), clock: { time }, calendar: cal) }, "새 판 거절")
+    check(must { try Data(contentsOf: mainFile("s1")) } == newer, "새 판 그대로")
+    // 본 파일이 없고 가장 새 사본이 새 판
+    must { try fm.removeItem(at: mainFile("s1")); try newer.write(to: dir("s1/copies/day-2027-03-02.json")) }
+    check(throwsError { _ = try Store(folder: dir("s1"), clock: { time }, calendar: cal) } && !fm.fileExists(atPath: mainFile("s1").path),
+          "새 판 사본이면 옛 사본으로 안 내려감")
+
+    // 읽기 오류: 읽을 수 없는 본 파일(폴더로 흉내)
+    _ = seeded("s2")
+    must { try fm.removeItem(at: mainFile("s2")); try fm.createDirectory(at: mainFile("s2"), withIntermediateDirectories: false) }
+    let copy = must { try Data(contentsOf: dir("s2/copies/day-2027-03-01.json")) }
+    do { _ = try Store(folder: dir("s2"), clock: { time }, calendar: cal); check(false, "읽기 오류") }
+    catch StoreError.readFailed { check(true, "읽기 오류") } catch { check(false, "읽기 오류 종류: \(error)") }
+    check(must { try Data(contentsOf: dir("s2/copies/day-2027-03-01.json")) } == copy, "읽기 오류 뒤 사본 그대로")
+
+    // 사본 목록을 못 읽으면 처음 실행으로 보지 않는다
+    must { try fm.createDirectory(at: dir("s3"), withIntermediateDirectories: true); try Data().write(to: dir("s3/copies")) }
+    check(throwsError { _ = try Store(folder: dir("s3"), clock: { time }, calendar: cal) } && list("s3") == ["copies"], "사본 폴더 오류")
+
+    // 깨졌고 사본도 없음
+    must { try fm.createDirectory(at: dir("s4"), withIntermediateDirectories: true); try Data("??".utf8).write(to: mainFile("s4")) }
+    if case .lost(let url?) = open("s4").status { check(must { try Data(contentsOf: url) } == Data("??".utf8), "살릴 것 없어도 남김") }
+    else { check(false, "lost") }
+
+    // 날마다 사본 정리, 최근 것이 다 깨져도 좋은 사본이 남음
+    set(hour: 12, day: 1)
+    let s5 = open("s5")
+    for day in 1...20 { set(hour: 12, day: day); must { try s5.paint([Ref(1, 1, day)]) } }
+    check(list("s5/copies").count == Store.keepDays && list("s5/copies").first == "day-2027-03-07.json", "14개만")
+    for n in list("s5/copies").dropFirst() { must { try Data("x".utf8).write(to: dir("s5/copies/\(n)")) } }
+    must { try Data("x".utf8).write(to: mainFile("s5")) }
+    check(open("s5").highlighted.count == 7, "남은 좋은 사본으로 살림")
+    // 시계가 뒤로 가도 방금 쓴 사본은 안 지움
+    set(hour: 12, day: 1)
+    let s6 = open("s5")
+    must { try s6.paint([Ref(1, 2, 1)]) }
+    check(list("s5/copies").contains("day-2027-03-01.json"), "방금 쓴 사본")
+
+    // 저장 실패 뒤에는 메모리도 그대로
+    let s7 = open("s7")
+    must { try s7.paint([Ref(1, 1, 1)]); try fm.removeItem(at: mainFile("s7"))
+           try fm.createDirectory(at: mainFile("s7").appendingPathComponent("x"), withIntermediateDirectories: true) }
+    let was = s7.records
+    check(throwsError { try s7.paint([Ref(1, 1, 2)]) } && s7.records == was, "저장 실패")
+}
+
+// MARK: 통독
+do {
+    set(hour: 12, day: 1)
+    let s = open("p")
+    func c(_ b: Int, _ n: Int) -> ChapterRef { ChapterRef(b, n) }
+    func read(_ x: ChapterRef) { tick(); must { try s.setRead(x, true) } }
+    check(s.today().chapters == [c(1, 1)] && !s.today().doneToday, "창 1장부터 하루 1장")
+    read(c(1, 1))
+    check(s.today().doneToday && s.today().chapters == [c(1, 1)] && s.today().next == c(1, 2), "끝낸 뒤 다음 몫이 안 옴")
+    set(hour: 0, day: 2)
+    check(s.today().doneToday, "자정이 지나도 전날")
+    set(hour: 3, day: 2)
+    check(s.today().doneToday, "새벽 3시는 전날")
+    set(hour: 4, day: 2)
+    check(s.today().unread == [c(1, 2)], "4시에 바뀜")
+    set(hour: 12, day: 9)
+    check(s.today().unread == [c(1, 2)], "쉬어도 밀린 것 없음")
+    read(c(1, 2))
+    check(s.records.reads["1.2"]!.at == s.now, "실제 때를 남김")
+    must { try s.setRead(c(1, 2), false) }
+    check(s.today().unread == [c(1, 2)] && !s.isRead(c(1, 2)) && s.records.reads["1.2"]!.off, "되돌리기(때와 함께 남김)")
+    read(c(1, 2))
+    must { try s.setPerDay(3) }
+    check(s.today().chapters == [c(1, 2), c(1, 3), c(1, 4)] && s.today().unread.count == 2, "읽은 뒤 늘리기")
+    read(c(1, 3))
+    must { try s.setPerDay(1) }
+    check(s.today().doneToday && s.today().chapters == [c(1, 2), c(1, 3)], "읽은 뒤 줄이기")
+    must { try s.setPerDay(99) }
+    check(s.perDay == 10, "분량 상한")
+    must { try s.setPerDay(0) }
+    check(s.perDay == 1, "분량 하한")
+
+    set(hour: 12, day: 10)
+    read(c(19, 23))                                 // 건너뛰어 읽기
+    check(s.isRead(c(19, 23)) && s.today().unread == [c(1, 4)], "오늘은 앞에서부터 안 읽은 첫 장")
+
+    set(hour: 12, day: 11)
+    let undoThrough = must { try s.readThrough(c(2, 14)) }
+    check((1...14).allSatisfy { s.isRead(c(2, $0)) } && !s.isRead(c(2, 15)) && !s.isRead(c(1, 4)), "14장까지(그 권)")
+    must { try s.undo(undoThrough) }
+    check(s.readCount == 4 && s.today().unread == [c(1, 4)], "14장까지 되돌리기")
+
+    read(c(1, 4))
+    let beforeFix = s.today()
+    let undoFix = must { try s.correctPosition(through: c(1, 50)) }
+    check(s.readCount == 50 && !s.isRead(c(19, 23)) && s.today().unread == [c(2, 1)], "읽은 곳 고치기: 권 경계, 오늘 몫 다시")
+    must { try s.undo(undoFix) }
+    check(s.readCount == 5 && s.isRead(c(19, 23)) && s.today() == beforeFix, "고치기 되돌리기")
+    must { try s.correctPosition(through: nil) }
+    check(s.readCount == 0 && s.today().unread == [c(1, 1)], "모두 안 읽음")
+
+    set(hour: 12, day: 12)
+    must { try s.setPerDay(2); try s.correctPosition(through: c(66, 20)) }
+    check(s.today().chapters == [c(66, 21), c(66, 22)] && s.today().next == nil, "마지막 장")
+    read(c(66, 21)); read(c(66, 22))
+    check(s.today().allRead && s.readCount == 1189, "모두 읽음")
+    set(hour: 12, day: 13)
+    check(s.today().allRead && s.today().chapters.isEmpty, "다 읽은 뒤")
+}
+
+// MARK: 2차 저장 규칙 (합치기, 되살리기)
+do {
+    set(hour: 12, day: 1)
+    let base = open("m0")
+    let one = must { try base.addMemo([Ref(1, 1, 1)], "처음") }!
+    let two = must { try base.addMemo([Ref(1, 1, 2)], "둘") }!
+    must { try base.paint([Ref(1, 1, 1)]); try base.setRead(ChapterRef(1, 1), true) }
+    let old = must { try base.export() }
+    let a = open("ma"), b = open("mb")
+    must { try a.importBackup(old); try b.importBackup(old) }
+
+    // 한쪽만 고침 → 사본 없음
+    tick(); must { try a.editMemo(one, text: "A가 고침"); try a.editMemo(one, text: "A가 또 고침") }
+    check(a.records.memos[one]!.history.count == 1, "안 내보낸 판은 계보에 안 쌓음")
+    var m = a.records.merged(with: b.records)
+    check(m.memos.count == 2 && m.memos[one]!.text == "A가 또 고침" && m == b.records.merged(with: a.records), "한쪽만 고침")
+    // 되돌려 쓴 글(A→B→A)도 뒤 판
+    tick(); _ = must { try a.export() }
+    must { try a.editMemo(one, text: "처음") }
+    m = a.records.merged(with: b.records)
+    check(m.memos.count == 2 && m == b.records.merged(with: a.records), "원래 글로 되돌려도 사본 없음")
+    must { try a.editMemo(one, text: "A의 글") }
+
+    // 양쪽에서 따로 고침 → 둘 다
+    tick(); must { try b.editMemo(one, text: "B의 글") }
+    m = a.records.merged(with: b.records)
+    check(m == b.records.merged(with: a.records), "갈라진 A+B = B+A")
+    check(Set(m.memos.values.map(\.text)) == ["A의 글", "B의 글", "둘"] && m.memos.count == 3, "둘 다 남김")
+    check(m.merged(with: a.records) == m && m.merged(with: b.records) == m && m.merged(with: m) == m, "다시 합쳐도 그대로")
+    let fromA = must { try a.export() }, fromB = must { try b.export() }
+    let p = must { try b.preview(fromA) }
+    check(p.mine.memos == 2 && p.backup.memos == 2 && p.merged.memos == 3, "미리 보는 수")
+    check(p.droppedKeepingMine.memos == 1 && p.droppedKeepingBackup.memos == 1, "한쪽만 남길 때 빠지는 수")
+    must { try b.importBackup(fromA) }
+    let once = b.records
+    must { try b.importBackup(fromA) }
+    check(b.records == once, "두 번 가져와도 그대로(갈라진 것)")
+    must { try a.importBackup(fromB) }
+    check(a.records == b.records, "서로 가져오면 같음")
+
+    // 지움과 고침: 나중에 지웠으면 빠지고, 지운 뒤 고친 것은 남는다
+    let c = open("mc"), d = open("md")
+    must { try c.importBackup(old); try d.importBackup(old) }
+    tick(); must { try c.editMemo(two, text: "고친 뒤") }
+    tick(); must { try d.setMemo(two, deleted: true); try d.erase([Ref(1, 1, 1)]); try d.setRead(ChapterRef(1, 1), false) }
+    m = c.records.merged(with: d.records)
+    check(m.memos[two]!.off && m.memos[two]!.text == "고친 뒤" && m == d.records.merged(with: c.records), "나중에 지움")
+    check(m.highlights["1.1.1"]!.off && m.reads["1.1"]!.off, "나중에 지운 칠·안 읽음")
+    check(d.records.merged(with: base.records).counts == d.records.counts, "옛 백업으로 안 되살아남")
+    tick(); must { try c.editMemo(two, text: "지운 뒤에 고침") }
+    check(!c.records.merged(with: d.records).memos[two]!.off, "지운 뒤 고친 것은 남음")
+
+    // 되살리기 되돌리기 (앱을 다시 켜도), 백업만 남기기
+    var e = open("me")
+    must { try e.setRead(ChapterRef(5, 5), true); try e.addMemo([Ref(5, 5, 5)], "폰에만") }
+    let phone = e.records
+    must { try e.importBackup(old, backupOnly: true) }
+    check(e.records == base.records, "백업 쪽만")
+    e = open("me")
+    check(e.canUndoRestore, "되돌릴 수 있음")
+    must { try e.undoRestore() }
+    check(e.records == phone && !e.canUndoRestore && open("me").records == phone, "되살리기 되돌리기")
+    must { try e.importBackup(old) }
+    check(e.records.counts == Records.Counts(chapters: 2, memos: 3, highlights: 1), "합치기")
+    must { try e.undoRestore() }
+    check(e.records == phone, "합치기 되돌리기")
+
+    // 마지막 내보낸 때와 수
+    check(e.lastExport == nil, "내보낸 적 없음")
+    tick(); must { try e.export(to: dir("out.json")) }
+    check(e.lastExport == Store.ExportInfo(at: e.now, counts: phone.counts), "마지막 내보내기")
+}
+
+// MARK: 진짜 본문 (바깥 경로)
+let realPath = ProcessInfo.processInfo.environment["BIBLE_JSON"]
+if let path = realPath {
+    let t = must { try Scripture(data: Data(contentsOf: URL(fileURLWithPath: path))) }
+    print("진짜 본문: 절 \(t.verseCount), 없음 \(t.noneCount), 묶임 \(t.groupedCount), 건너뜀 \(t.missing.count), 경고 \(t.warnings)")
+    print("  뿌리를 못 찾은 묶임: \(t.books.joined().flatMap(\.verses).filter { $0.kind == .grouped(with: nil) }.count)")
+    check(!t.search("없음").verses.isEmpty, "진짜 본문 낱말")
+}
+
+// MARK: 시간 재기
+if CommandLine.arguments.contains("--perf") {
+    func ms(_ name: String, _ body: () -> Void) {
+        let times = (0..<5).map { _ -> Double in
+            let t = Date(); body(); return Date().timeIntervalSince(t) * 1000
+        }.sorted()
+        print(String(format: "  %@: 중간값 %.0f ms (5번, %.0f~%.0f)", name as NSString, times[2], times[0], times[4]))
+    }
+    time = Date()
+    var r = Records()
+    for c in Canon.chapters { r.reads[c.key] = Flag(at: 1, off: false) }
+    for i in 0..<3000 { r.highlights[Ref(1 + i % 66, 1, 1 + i / 66).key] = Flag(at: 1, off: false) }
+    for i in 0..<500 {
+        r.memos["m\(i)"] = Memo(at: 1, off: false, created: 1, text: String(repeating: "메모 글입니다. ", count: 30),
+                                verses: [Ref(1 + i % 66, 1, 1), Ref(1 + i % 66, 1, 3)], rev: "r\(i)", history: [])
+    }
+    struct F: Encodable { let version = 1, savedAt = 1; let records: Records }
+    let seed = open("perf")
+    must { try seed.importBackup(JSONEncoder().encode(F(records: r))) }
+    print("PC 값이며 아이폰 값이 아님. 기록 파일 \(must { try seed.export() }.count / 1024) KB")
+    ms("기록 열기") { _ = open("perf") }
+    var n = 0
+    ms("기록 저장(칠 하나, 사본 포함)") { n += 1; must { try seed.paint([Ref(2, 2, n)]) } }
+    let data = realPath.map { p in must { try Data(contentsOf: URL(fileURLWithPath: p)) } } ?? fakeBible(verses: 26)
+    var t = text
+    ms(realPath == nil ? "본문 열기(가짜)" : "본문 열기(진짜)") { t = must { try Scripture(data: data) } }
+    ms("낱말 찾기(흔함)") { _ = t.search(realPath == nil ? "가짜" : "하나님") }
+    ms("낱말 찾기(없는 말)") { _ = t.search("컴퓨터") }
+    ms("자리 찾기") { _ = t.search("룻 1:16") }
+}
+
+try? fm.removeItem(at: root)
+print("통과 \(passed), 실패 \(failed)")
+exit(failed == 0 ? 0 : 1)
