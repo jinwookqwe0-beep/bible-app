@@ -145,9 +145,19 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 8
         run: |
+          # 켜 둔 시뮬레이터가 영상 장치를 붙들면 한 장도 못 읽는 때가 있어 먼저 끄고, 그래도 안 되면 다시 읽는다
+          xcrun simctl shutdown all || true
+          fail=0
           for f in out/*.mov; do
-            if [ -f "$f" ]; then xcrun swift ci/frames.swift "$f" "out/frames/$(basename "$f" .mov)"; fi
+            [ -f "$f" ] || continue
+            ok=0
+            for try in 1 2 3; do
+              if xcrun swift ci/frames.swift "$f" "out/frames/$(basename "$f" .mov)"; then ok=1; break; fi
+              sleep 10
+            done
+            [ $ok = 1 ] || fail=1
           done
+          exit $fail
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -27,4 +27,5 @@ while let sample = output.copyNextSampleBuffer() {
     kept += 1
 }
 print("\(CommandLine.arguments[1]): 장면 \(read)장 가운데 \(kept)장")
+if let error = reader.error { print("읽기 오류: \(error)") }
 if reader.status != .completed || kept == 0 { exit(1) }
