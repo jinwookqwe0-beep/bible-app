@@ -26,7 +26,7 @@ for _ in $(seq 120); do
   [ -n "$file" ] && break
   sleep 0.5
 done
-sleep 1
+sleep 2
 xcrun simctl io "$UDID" screenshot "out/$name.png" || status=1
 
 if [ -n "$rec" ]; then

@@ -7,6 +7,7 @@ final class TrayView: UIView {
     let paintButton = UIButton(type: .system)
     let memoButton = UIButton(type: .system)
     private let choices = UIStackView()
+    private var heights: [NSLayoutConstraint] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -35,7 +36,8 @@ final class TrayView: UIView {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
-        NSLayoutConstraint.activate([
+        heights = [paintButton, memoButton].map { $0.heightAnchor.constraint(equalToConstant: 80) }
+        NSLayoutConstraint.activate(heights + [
             titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
             titleLabel.centerYAnchor.constraint(equalTo: topAnchor, constant: 31),
             closeButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
@@ -57,7 +59,14 @@ final class TrayView: UIView {
         c.image = image
         c.imagePadding = 10
         c.titlePadding = 2
-        c.contentInsets = NSDirectionalEdgeInsets(top: 16, leading: 12, bottom: 16, trailing: 10)
+        c.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 15, bottom: 8, trailing: 6)
+        let sub = Theme.sub
+        c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+            var a = $0; a.font = .systemFont(ofSize: 16, weight: .semibold); return a
+        }
+        c.subtitleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+            var a = $0; a.font = .systemFont(ofSize: 13, weight: .medium); a.foregroundColor = sub; return a
+        }
         c.baseForegroundColor = Theme.ink
         c.background.backgroundColor = Theme.button
         c.background.cornerRadius = 20
@@ -69,11 +78,13 @@ final class TrayView: UIView {
         titleLabel.text = title
         let big = Theme.scale >= 1.3
         choices.axis = big ? .vertical : .horizontal
+        choices.spacing = big ? 8 : 10
+        heights.forEach { $0.constant = big ? 84 : 80 }
         style(paintButton, painted ? "칠 지우기" : "칠하기",
               painted ? (hasLine ? "한 줄도 지워져요" : "노란 표시만 없애요") : "본문에 바로 표시",
               swatch())
         style(memoButton, "메모로 빼기", "따로 길게 쓰기",
-              UIImage(systemName: "note.text")?.withTintColor(Theme.accent, renderingMode: .alwaysOriginal))
+              UIImage(systemName: "note.text", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20))?.withTintColor(Theme.accent, renderingMode: .alwaysOriginal))
     }
 
     /// 그림은 만드는 순간의 색으로 굳으므로 이 화면의 밝게/어둡게를 따른다

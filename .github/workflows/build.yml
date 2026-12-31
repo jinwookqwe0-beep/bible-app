@@ -21,7 +21,7 @@ env:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-15     # Apple 칩 표준 러너. Intel 러너의 시뮬레이터는 느려 녹화에 중간 장면이 안 남는다
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
@@ -107,6 +107,12 @@ jobs:
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b || sleep 90
           xcrun simctl install "$UDID" build-sim/Release-iphonesimulator/Bible.app
+          # 첫 자판 안내가 사진을 가리지 않게, 첫 실행이 느려 사진·녹화가 앞서지 않게
+          xcrun simctl spawn "$UDID" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+          xcrun simctl spawn "$UDID" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
+          xcrun simctl launch "$UDID" "$BUNDLE"
+          sleep 30
+          xcrun simctl terminate "$UDID" "$BUNDLE" || true
 
       - name: Screenshots and recordings
         id: demo
@@ -130,8 +136,8 @@ jobs:
           run shot  big-memo     memo      -scale 1.42
           run shot  reduce       memo      -reduceMotion 1
           run shot  interrupt    interrupt
-          run video pick-video   picked    -delay 4
-          run video memo-video   memo      -delay 4
+          run video pick-video   picked    -delay 6
+          run video memo-video   memo      -delay 6
           exit $fail
 
       - name: Frames from recordings

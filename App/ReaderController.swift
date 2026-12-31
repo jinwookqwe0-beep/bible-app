@@ -10,7 +10,7 @@ final class ReaderController: UIViewController, UITextViewDelegate {
     private let headLabel = UILabel()
     let tray = TrayView(frame: .zero)
     let memo = MemoOverlay(frame: .zero)
-    let bubble = UILabel()
+    let bubble = BubbleView(frame: .zero)
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
     private(set) var store: Store?
@@ -49,16 +49,6 @@ final class ReaderController: UIViewController, UITextViewDelegate {
         headLabel.textAlignment = .center
         headLabel.text = Sample.title
 
-        bubble.numberOfLines = 0
-        bubble.font = .systemFont(ofSize: 16, weight: .medium)
-        bubble.textColor = Theme.ink
-        bubble.backgroundColor = Theme.float
-        bubble.textAlignment = .center
-        bubble.layer.cornerRadius = 18
-        bubble.layer.borderWidth = 0.5
-        bubble.layer.borderColor = UIColor.systemGray3.cgColor
-        bubble.clipsToBounds = true
-        bubble.isHidden = true
         tray.isHidden = true
 
         view.addSubview(scroll)
@@ -202,19 +192,20 @@ final class ReaderController: UIViewController, UITextViewDelegate {
         applySelection()
     }
 
-    private func showNote(_ text: String, below y: CGFloat? = nil) {
-        bubble.text = text
-        let width = view.bounds.width - 52
-        let height = bubble.sizeThatFits(CGSize(width: width - 36, height: 1000)).height + 28
-        bubble.frame = CGRect(x: 26, y: y ?? view.safeAreaInsets.top + 60, width: width, height: height)
-        bubble.isHidden = false
+    private func showNote(_ text: String) {
+        bubble.show(text, at: CGPoint(x: 26, y: view.safeAreaInsets.top + 60), width: view.bounds.width - 52)
         view.bringSubviewToFront(bubble)        // 메모 창 위에도 보이게
         UIAccessibility.post(notification: .announcement, argument: text)
     }
 
     private func showLine(_ n: Int) {
         guard let text = store?.line(refs([n])[0]), let p = page.point(ofMark: .line, verse: n) else { return }
-        showNote(text, below: page.convert(p, to: view).y + 18)
+        let tip = page.convert(p, to: view)
+        let width = min(300, view.bounds.width - 32)
+        let x = min(max(16, tip.x - width / 2), view.bounds.width - 16 - width)
+        bubble.show(text, at: CGPoint(x: x, y: tip.y + 23), width: width, tipX: tip.x)
+        view.bringSubviewToFront(bubble)
+        UIAccessibility.post(notification: .announcement, argument: text)
     }
 
     // MARK: 메모

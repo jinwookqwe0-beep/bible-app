@@ -93,13 +93,15 @@ final class MemoOverlay: UIView {
     func open(title: String, verseText: String, memo: String, startY: CGFloat?, keyboard: Bool) {
         let z = Theme.scale
         titleLabel.text = title
+        // UIKit은 고정한 줄 높이의 남는 자리를 글 위에 몰아 준다. 반만큼 올려 가운데 둔다
+        let quoteFont = Theme.maru(17 * z), writingFont = UIFont.systemFont(ofSize: 17 * z)
         quote.attributedText = NSAttributedString(string: verseText, attributes: [
-            .font: Theme.maru(17 * z), .foregroundColor: Theme.ink,
+            .font: quoteFont, .foregroundColor: Theme.ink, .baselineOffset: (29 * z - quoteFont.lineHeight) / 2,
             .paragraphStyle: Self.paragraph(29 * z, .byWordWrapping),
         ])
         quote.lineBreakMode = .byTruncatingTail    // 문단 모양에 넣으면 한 줄로 잘린다
         let writing: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 17 * z), .foregroundColor: Theme.ink,
+            .font: writingFont, .foregroundColor: Theme.ink, .baselineOffset: (28 * z - writingFont.lineHeight) / 2,
             .paragraphStyle: Self.paragraph(28 * z, .byWordWrapping),
         ]
         textView.attributedText = NSAttributedString(string: memo, attributes: writing)
