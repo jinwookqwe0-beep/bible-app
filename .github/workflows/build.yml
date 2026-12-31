@@ -1,9 +1,16 @@
 # 손으로 누를 때만 도는 맥 시험 빌드. 비밀 정보는 쓰지 않는다.
+# app: 시험하고 한 번만 빌드한다(설치 파일도 여기서만). demo: 장면 표를 셋으로 나눠 함께 돈다. ui: 진짜 손짓.
 # 앞 단계가 실패해도 뒤 단계는 돌고 결과물은 올린다. 하나라도 실패하면 전체가 실패다.
 name: Build Test App
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 전체 또는 컴파일만(UIKit 오류는 맥에서만 보인다)
+        type: choice
+        options: [전체, 컴파일만]
+        default: 전체
 
 permissions:
   contents: read
@@ -20,18 +27,18 @@ env:
   BUNDLE: dev.bibleapp.reader
 
 jobs:
-  build:
+  app:
     runs-on: macos-15     # Apple 칩 표준 러너. Intel 러너의 시뮬레이터는 느려 녹화에 중간 장면이 안 남는다
-    timeout-minutes: 75
+    timeout-minutes: 30
+    outputs:
+      sim: ${{ steps.simbuild.outcome }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Select newest Xcode
         id: xcode
         run: |
-          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
-          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
-          xcodebuild -version
+          bash ci/xcode.sh
           mkdir -p out
 
       # 참고용: 앱 소스 전부를 한 번에 검사해 오류를 모은다. 판정은 아래 xcodebuild가 한다.
@@ -60,9 +67,31 @@ jobs:
           brew install xcodegen
           xcodegen generate
 
+      - name: Build for simulator
+        id: simbuild
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p out
+          xcodebuild -project Bible.xcodeproj -target Bible \
+            -configuration Release -sdk iphonesimulator \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO \
+            SYMROOT="$PWD/build-sim" OBJROOT="$PWD/build-sim/obj" build 2>&1 | tee out/build-sim.log
+          # 올리면 실행 권한이 빠지므로 묶어서 건넨다
+          tar -cf sim-app.tar -C build-sim/Release-iphonesimulator Bible.app
+
+      - name: Compile UI tests
+        id: uicompile
+        if: ${{ !cancelled() && inputs.mode == '컴파일만' }}
+        run: |
+          mkdir -p out
+          xcodebuild build-for-testing -project Bible.xcodeproj -scheme UITests \
+            -destination 'generic/platform=iOS Simulator' ARCHS="$(uname -m)" \
+            -derivedDataPath "$RUNNER_TEMP/uid" 2>&1 | tee out/build-ui.log
+
       - name: Build unsigned IPA
         id: ipa
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.mode != '컴파일만' }}
         run: |
           mkdir -p out
           xcodebuild -project Bible.xcodeproj -target Bible \
@@ -74,42 +103,57 @@ jobs:
           mkdir -p Payload
           cp -R "$APP" Payload/
           zip -qry out/Bible.ipa Payload
+          # 설치 파일에 UI 시험이나 시연 결과가 섞이지 않았는지
+          if unzip -l out/Bible.ipa | grep -Ei 'xctest|PlugIns|result-.*\.txt'; then exit 1; fi
 
-      - name: Build for simulator
-        id: simbuild
-        if: ${{ !cancelled() }}
-        run: |
-          mkdir -p out
-          xcodebuild -project Bible.xcodeproj -target Bible \
-            -configuration Release -sdk iphonesimulator \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO \
-            SYMROOT="$PWD/build-sim" OBJROOT="$PWD/build-sim/obj" build 2>&1 | tee out/build-sim.log
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.simbuild.outcome == 'success' }}
+        with:
+          name: sim-app
+          path: sim-app.tar
+          retention-days: 1
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bible-test-app
+          path: out/
+          retention-days: 7
+
+      - name: Verdict
+        if: always()
+        env:
+          RESULTS: >-
+            xcode=${{ steps.xcode.outcome }} test=${{ steps.test.outcome }} project=${{ steps.project.outcome }}
+            simbuild=${{ steps.simbuild.outcome }} uicompile=${{ steps.uicompile.outcome }} ipa=${{ steps.ipa.outcome }}
+        run: bash ci/verdict.sh
+
+  demo:
+    needs: app
+    if: ${{ !cancelled() && inputs.mode != '컴파일만' && needs.app.outputs.sim == 'success' }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false      # 하나가 실패해도 나머지 결과는 올라온다
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sim-app
+      - name: Select newest Xcode
+        run: bash ci/xcode.sh
 
       - name: Boot simulator and install
         id: boot
-        if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: |
-          # 화면 자판이 뜨게 부팅 전에 설정(안 먹으면 앱의 자판 검사가 실패로 알려 준다)
-          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false || true
-          LIST=$(xcrun simctl list devices available || xcrun simctl list devices)
-          UDID=
-          # 402x874 화면(시안 크기)을 먼저 찾는다
-          for name in 'iPhone 16 Pro (' 'iPhone 17 Pro (' 'iPhone 17 (' 'iPhone '; do
-            UDID=$(printf '%s\n' "$LIST" | grep -F "    $name" | grep -v unavailable | tail -1 \
-              | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}' || true)
-            if [ -n "$UDID" ]; then break; fi
-          done
-          test -n "$UDID"
-          printf '%s\n' "$LIST" | grep -F "$UDID" | tee out/device.txt
-          echo "UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$UDID"
-          xcrun simctl bootstatus "$UDID" -b || sleep 90
-          xcrun simctl install "$UDID" build-sim/Release-iphonesimulator/Bible.app
-          # 첫 자판 안내가 사진을 가리지 않게, 첫 실행이 느려 사진·녹화가 앞서지 않게
-          xcrun simctl spawn "$UDID" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
-          xcrun simctl spawn "$UDID" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
+          bash ci/boot.sh
+          . <(grep '^UDID=' "$GITHUB_ENV")
+          tar -xf sim-app.tar
+          xcrun simctl install "$UDID" Bible.app
+          # 첫 실행이 느려 사진·녹화가 앞서지 않게
           xcrun simctl launch "$UDID" "$BUNDLE"
           sleep 30
           xcrun simctl terminate "$UDID" "$BUNDLE" || true
@@ -117,35 +161,15 @@ jobs:
       - name: Screenshots and recordings
         id: demo
         if: ${{ !cancelled() }}
-        timeout-minutes: 30
+        timeout-minutes: 40
         run: |
           mkdir -p out
           fail=0
-          run() { bash ci/demo.sh "$@" || fail=1; }
-          run shot  light        read      -theme light
-          run shot  dark         read      -theme dark
-          run shot  before       before
-          run shot  before-dark  before    -theme dark
-          run shot  before-big   before    -scale 1.42
-          run shot  picked       picked
-          run shot  picked-dark  picked    -theme dark
-          run shot  painted      painted
-          run shot  painted-dark painted   -theme dark
-          run shot  big-painted  painted   -scale 1.42
-          run shot  repick       repick
-          run shot  repick-line  repick-line
-          run shot  repick-wide  repick    -scale 1.29
-          run shot  repick-big   repick    -scale 1.42
-          run shot  repick-dark  repick    -theme dark
-          run shot  memo         memo
-          run shot  memo-dark    memo      -theme dark
-          run shot  memo-plain   memo      -memo plain
-          run shot  big          picked    -scale 1.42
-          run shot  big-memo     memo      -scale 1.42
-          run shot  reduce       memo      -reduceMotion 1
-          run shot  interrupt    interrupt
-          run video pick-video   picked    -delay 6
-          run video memo-video   memo      -delay 6
+          while read -r shard kind name ref scene args; do
+            [ "$shard" = "${{ matrix.shard }}" ] || continue
+            # $args는 낱말로 나눠 넘긴다. simctl이 표를 먹지 않게 표준 입력을 막는다.
+            bash ci/demo.sh "$kind" "$name" "$scene" $args < /dev/null || fail=1
+          done < ci/scenes.txt
           exit $fail
 
       - name: Frames from recordings
@@ -170,21 +194,43 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bible-test
+          name: bible-test-demo${{ matrix.shard }}
           path: out/
           retention-days: 7
 
       - name: Verdict
         if: always()
         env:
-          RESULTS: >-
-            xcode=${{ steps.xcode.outcome }} test=${{ steps.test.outcome }} project=${{ steps.project.outcome }}
-            ipa=${{ steps.ipa.outcome }} simbuild=${{ steps.simbuild.outcome }} boot=${{ steps.boot.outcome }}
-            demo=${{ steps.demo.outcome }} frames=${{ steps.frames.outcome }}
+          RESULTS: boot=${{ steps.boot.outcome }} demo=${{ steps.demo.outcome }} frames=${{ steps.frames.outcome }}
+        run: bash ci/verdict.sh
+
+  ui:
+    needs: app
+    if: ${{ !cancelled() && inputs.mode != '컴파일만' && needs.app.outputs.sim == 'success' }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select newest Xcode
+        run: bash ci/xcode.sh
+      - name: Generate Xcode project
         run: |
-          fail=0
-          for r in $RESULTS; do
-            echo "$r"
-            case $r in *=success) ;; *) fail=1 ;; esac
-          done
-          exit $fail
+          brew install xcodegen
+          xcodegen generate
+      - name: Boot simulator
+        timeout-minutes: 10
+        run: bash ci/boot.sh
+      - name: UI tests with real touches
+        id: uitest
+        timeout-minutes: 20
+        env:
+          TEST_RUNNER_OUT_DIR: ${{ github.workspace }}/out
+        run: |
+          xcodebuild test -project Bible.xcodeproj -scheme UITests -destination "id=$UDID" \
+            -derivedDataPath "$RUNNER_TEMP/uid" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" 2>&1 | tee out/ui-test.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bible-test-ui
+          path: out/
+          retention-days: 7

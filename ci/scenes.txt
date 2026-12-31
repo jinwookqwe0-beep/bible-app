@@ -1,0 +1,56 @@
+# 시연 장면 표. 작업번호 종류 이름 견줄-시안-그림(없으면 -) 장면 [앱 인자...]
+# 종류: shot 사진, video 녹화, plain 인자 없이 켜서 사진
+1 shot  light          02-읽기-밝게            read        -theme light
+1 shot  dark           02-읽기-어둡게          read        -theme dark
+1 shot  before         -                       before
+1 shot  before-dark    -                       before      -theme dark
+1 shot  before-big     08-큰글자-읽기          before      -scale 1.42
+1 shot  picked         03-절고름               picked
+1 shot  picked-dark    03-절고름-어둡게        picked      -theme dark
+1 shot  painted        03-칠한바로뒤           painted
+1 shot  painted-dark   -                       painted     -theme dark
+1 shot  big-painted    -                       painted     -scale 1.42
+1 shot  repick         05-칠지우기-한줄없을때  repick
+1 shot  repick-line    05-칠지우기             repick-line
+1 shot  repick-wide    -                       repick      -scale 1.29
+2 shot  repick-big     -                       repick      -scale 1.42
+2 shot  repick-dark    -                       repick      -theme dark
+2 shot  memo           04-메모쓰기             memo
+2 shot  memo-dark      -                       memo        -theme dark
+2 shot  memo-plain     -                       memo        -memo plain
+2 shot  big            08-큰글자-절메뉴        picked      -scale 1.42
+2 shot  big-memo       -                       memo        -scale 1.42
+2 shot  reduce         -                       memo        -reduceMotion 1
+2 shot  interrupt      -                       interrupt
+2 video pick-video     -                       picked      -delay 6
+2 video memo-video     -                       memo        -delay 6
+# 껐다 켜기: 두 줄은 이 순서로 같은 작업에서 돈다
+2 shot  keep-write     -                       keep-write  -store kept
+2 shot  keep-check     -                       keep-check  -store kept -keep 1
+3 shot  parts          -                       parts
+3 shot  parts-dark     -                       parts       -theme dark
+3 shot  parts-big      -                       parts       -scale 1.42
+3 shot  tab-plan       -                       tab-plan
+3 shot  tab-memo       -                       tab-memo
+3 shot  tab-dark       -                       read        -theme dark
+3 shot  bar-hidden     -                       bar-hidden
+3 shot  sheet          -                       sheet
+3 shot  sheet-push     03-설정                 sheet-push
+3 shot  toast          05-지운뒤-본문          toast
+3 shot  toast-plain    -                       toast-plain
+3 shot  missing        -                       missing
+3 shot  missing-dark   -                       missing     -theme dark
+3 shot  invalid        -                       invalid
+3 shot  invalid-dark   -                       invalid     -theme dark
+3 shot  install-good   -                       install-good
+3 shot  install-bad    -                       install-bad
+3 shot  loading        -                       loading
+3 shot  psalm-top      -                       psalm-top
+3 shot  psalm-mid      -                       psalm-mid
+3 shot  psalm-end      -                       psalm-end
+3 shot  psalm-seam     -                       psalm-seam
+3 shot  psalm-seam-dark -                      psalm-seam  -theme dark
+3 shot  long-verse     08-긴절                 long-verse
+3 shot  title          -                       title
+3 shot  none-same      -                       none-same
+3 plain plain          -                       -
