@@ -52,10 +52,10 @@ enum Theme {
     static func blend(_ a: UIColor, _ b: UIColor, _ light: CGFloat, dark: CGFloat? = nil) -> UIColor {
         UIColor { traits in
             let p = traits.userInterfaceStyle == .dark ? dark ?? light : light
-            var x: [CGFloat] = [0, 0, 0, 0], y: [CGFloat] = [0, 0, 0, 0]
-            a.resolvedColor(with: traits).getRed(&x[0], green: &x[1], blue: &x[2], alpha: &x[3])
-            b.resolvedColor(with: traits).getRed(&y[0], green: &y[1], blue: &y[2], alpha: &y[3])
-            return UIColor(red: x[0] + (y[0] - x[0]) * p, green: x[1] + (y[1] - x[1]) * p, blue: x[2] + (y[2] - x[2]) * p, alpha: 1)
+            var r: CGFloat = 0, g: CGFloat = 0, bl: CGFloat = 0, r2: CGFloat = 0, g2: CGFloat = 0, bl2: CGFloat = 0
+            a.resolvedColor(with: traits).getRed(&r, green: &g, blue: &bl, alpha: nil)
+            b.resolvedColor(with: traits).getRed(&r2, green: &g2, blue: &bl2, alpha: nil)
+            return UIColor(red: r + (r2 - r) * p, green: g + (g2 - g) * p, blue: bl + (bl2 - bl) * p, alpha: 1)
         }
     }
 
