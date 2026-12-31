@@ -22,7 +22,7 @@ enum Theme {
     static let bar = color(0xD2D2D6, 0x4A4A50)
 
     /// 본문 19pt 기준 배율. 아이폰 글자 크기를 따르고(15~27pt), 시험에서는 "-scale"로 정한다.
-    static var scale: CGFloat {
+    @MainActor static var scale: CGFloat {
         if let s = Launch.value("-scale"), let v = Double(s) { return CGFloat(v) }
         return min(27.0 / 19, max(15.0 / 19, UIFontMetrics(forTextStyle: .body).scaledValue(for: 19) / 19))
     }
@@ -34,7 +34,7 @@ enum Theme {
         UIFont(name: "MaruBuri-Regular", size: 19) != nil && UIFont(name: "MaruBuri-Bold", size: 56) != nil
     }
 
-    static var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled || Launch.value("-reduceMotion") == "1" }
+    @MainActor static var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled || Launch.value("-reduceMotion") == "1" }
 }
 
 /// SwiftUI spring(duration:bounce:)과 같은 값

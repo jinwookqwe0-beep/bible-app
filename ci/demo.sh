@@ -9,7 +9,7 @@ apps="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Containers/Data/A
 result() { find "$apps" -name "result-$name.txt" 2>/dev/null | head -1; }
 
 xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
-old=$(result); [ -z "$old" ] || rm -f "$old"
+old=$(result) || true; [ -z "$old" ] || rm -f "$old"
 
 rec=
 if [ "$mode" = video ]; then

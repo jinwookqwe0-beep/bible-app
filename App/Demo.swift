@@ -141,6 +141,12 @@ final class Demo {
         press(reader.tray.memoButton)
     }
 
+    /// 첫 자판은 늦게 뜰 수 있어 10초까지 기다린다
+    private func waitForKeyboard() async {
+        for _ in 0..<40 where keyboard == nil { await wait(0.25) }
+        await wait(0.5)
+    }
+
     private func checkKeyboard() {
         guard let keyboard, let window = reader.view.window else { return check(false, "자판이 안 뜸") }
         let top = keyboard.minY
@@ -158,7 +164,7 @@ final class Demo {
     private func memo() async {
         await scrollTo(verse: 9, screenY: 300)
         await openMemo()
-        await wait(2.5)
+        await waitForKeyboard()
         reader.memo.textView.insertText("멀리서 온 아이에게 먼저 건넨 물 한 바가지.")
         await wait(1)
         checkKeyboard()
@@ -175,7 +181,7 @@ final class Demo {
         check(reader.memo.isHidden && keyboard == nil && !reader.memo.textView.isFirstResponder, "닫은 뒤에 창이나 자판이 남음")
         check(reader.store?.records.memos.isEmpty == true, "아무것도 안 쓴 메모가 남음")
         await openMemo()
-        await wait(2.5)
+        await waitForKeyboard()
         checkKeyboard()
     }
 }

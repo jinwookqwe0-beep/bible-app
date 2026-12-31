@@ -71,16 +71,18 @@ final class TrayView: UIView {
         choices.axis = big ? .vertical : .horizontal
         style(paintButton, painted ? "칠 지우기" : "칠하기",
               painted ? (hasLine ? "한 줄도 지워져요" : "노란 표시만 없애요") : "본문에 바로 표시",
-              Self.swatch())
+              swatch())
         style(memoButton, "메모로 빼기", "따로 길게 쓰기",
               UIImage(systemName: "note.text")?.withTintColor(Theme.accent, renderingMode: .alwaysOriginal))
     }
 
-    private static func swatch() -> UIImage {
-        UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { _ in
-            Theme.mark.setFill()
+    /// 그림은 만드는 순간의 색으로 굳으므로 이 화면의 밝게/어둡게를 따른다
+    private func swatch() -> UIImage {
+        let fill = Theme.mark.resolvedColor(with: traitCollection), ink = Theme.ink.resolvedColor(with: traitCollection)
+        return UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { _ in
+            fill.setFill()
             UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: 26, height: 26), cornerRadius: 5).fill()
-            let attributes: [NSAttributedString.Key: Any] = [.font: Theme.maru(16, bold: true), .foregroundColor: Theme.ink]
+            let attributes: [NSAttributedString.Key: Any] = [.font: Theme.maru(16, bold: true), .foregroundColor: ink]
             let size = ("가" as NSString).size(withAttributes: attributes)
             ("가" as NSString).draw(at: CGPoint(x: 13 - size.width / 2, y: 13 - size.height / 2), withAttributes: attributes)
         }.withRenderingMode(.alwaysOriginal)
