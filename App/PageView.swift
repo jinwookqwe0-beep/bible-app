@@ -95,13 +95,13 @@ final class PageView: UIView {
             (String(n.verse) as NSString).draw(at: CGPoint(x: x0 + CGFloat(n.x), y: baseline(n.line) - 6 * zoom - number.ascender),
                                                withAttributes: [.font: number, .foregroundColor: color])
         }
-        let config = UIImage.SymbolConfiguration(pointSize: 14 * zoom, weight: .semibold)
+        let config = UIImage.SymbolConfiguration(pointSize: 12.7 * zoom, weight: .semibold)
         for t in flow.tails.values {
             for (i, kind) in t.marks.enumerated() {
-                let name = kind == .line ? "text.bubble.fill" : "note.text"
-                let color = kind == .line ? Theme.markInk : Theme.accent
-                guard let image = UIImage(systemName: name, withConfiguration: config)?
-                    .withTintColor(color.resolvedColor(with: traitCollection), renderingMode: .alwaysOriginal) else { continue }
+                let color = (kind == .line ? Theme.markInk : Theme.accent).resolvedColor(with: traitCollection)
+                let bubble = UIImage(systemName: "text.bubble.fill", withConfiguration: config)?
+                    .withTintColor(color, renderingMode: .alwaysOriginal)
+                guard let image = kind == .line ? bubble : NoteIcon.image(size: 17 * zoom, canvas: 17 * zoom, color: color) else { continue }
                 let center = CGPoint(x: x0 + CGFloat(t.x) + (9 + 30 * CGFloat(i)) * zoom, y: baseline(t.line) - 6.5 * zoom)
                 image.draw(at: CGPoint(x: center.x - image.size.width / 2, y: center.y - image.size.height / 2))
             }

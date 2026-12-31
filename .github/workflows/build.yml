@@ -117,7 +117,7 @@ jobs:
       - name: Screenshots and recordings
         id: demo
         if: ${{ !cancelled() }}
-        timeout-minutes: 25
+        timeout-minutes: 30
         run: |
           mkdir -p out
           fail=0
@@ -130,7 +130,15 @@ jobs:
           run shot  picked       picked
           run shot  picked-dark  picked    -theme dark
           run shot  painted      painted
+          run shot  painted-dark painted   -theme dark
+          run shot  big-painted  painted   -scale 1.42
+          run shot  repick       repick
+          run shot  repick-line  repick-line
+          run shot  repick-wide  repick    -scale 1.29
+          run shot  repick-big   repick    -scale 1.42
+          run shot  repick-dark  repick    -theme dark
           run shot  memo         memo
+          run shot  memo-dark    memo      -theme dark
           run shot  memo-plain   memo      -memo plain
           run shot  big          picked    -scale 1.42
           run shot  big-memo     memo      -scale 1.42

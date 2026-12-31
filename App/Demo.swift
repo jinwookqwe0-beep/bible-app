@@ -93,6 +93,8 @@ final class Demo {
         case "before": await scrollTo(verse: 7, screenY: 200)      // picked와 겹쳐 볼 고르기 전 화면
         case "picked": await picked()
         case "painted": await painted()
+        case "repick": await repick(9)          // 칠한 절을 다시 고른 메뉴(한 줄 없음)
+        case "repick-line": await repick(10)    // 한 줄 있음
         case "memo": await memo()
         case "interrupt": await interrupt()
         default: check(false, "모르는 장면 \(scene)")
@@ -134,6 +136,12 @@ final class Demo {
             await wait(0.3)
             check(!reader.bubble.isHidden, "말풍선을 눌러도 한 줄이 안 뜸")
         }
+    }
+
+    private func repick(_ n: Int) async {
+        await painted()
+        await press(verse: n)
+        check(reader.selection.sorted == [n] && !reader.tray.isHidden, "칠한 절을 다시 못 고름")
     }
 
     private func openMemo() async {

@@ -1,5 +1,16 @@
 import UIKit
 
+/// 고정한 줄 높이 28이 통째로 커서가 되지 않게, 시안처럼 글자 가운데에 22 높이로
+private final class MemoTextView: UITextView {
+    override func caretRect(for position: UITextPosition) -> CGRect {
+        var r = super.caretRect(for: position)
+        let z = Theme.scale, height = 22 * z
+        r.origin.y = r.maxY - UIFont.systemFont(ofSize: 17 * z).lineHeight / 2 - height / 2
+        r.size.height = height
+        return r
+    }
+}
+
 /// 메모 창. 아이폰 기본 창이 아니라 같은 화면 위의 덮개다(카드가 본문에서 창으로 이어지게).
 final class MemoOverlay: UIView {
     private let dim = UIView()
@@ -7,7 +18,7 @@ final class MemoOverlay: UIView {
     private let header = UIView()
     private let titleLabel = UILabel()
     let doneButton = UIButton(type: .system)
-    let textView = UITextView()
+    let textView: UITextView = MemoTextView()
     let card = UIView()                 // 본문에서 떠올라 창의 성경 글 칸이 된다. 처음부터 끝까지 이 뷰 하나
     private let quote = UILabel()
     private var cardHeight: CGFloat = 115
@@ -116,7 +127,7 @@ final class MemoOverlay: UIView {
         let width = bounds.width - 40
         let textHeight = quote.sizeThatFits(CGSize(width: width - 36, height: .greatestFiniteMagnitude)).height
         cardHeight = textHeight + 28
-        textTop.constant = 70 + cardHeight + 16 - (28 * z - writingFont.lineHeight) / 2
+        textTop.constant = 70 + cardHeight + 18 - (28 * z - writingFont.lineHeight) / 2
         layoutIfNeeded()
         let sheetTop = safeAreaInsets.top
         let down = CGAffineTransform(translationX: 0, y: bounds.height - sheetTop)

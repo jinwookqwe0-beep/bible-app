@@ -7,6 +7,8 @@ final class ReaderController: UIViewController, UITextViewDelegate {
     private let underline = UnderlineView(frame: .zero)
     private let topBar = UIView()
     private let fade = CAGradientLayer()
+    private let bottomFade = CAGradientLayer()
+    private var trayBottom: NSLayoutConstraint!
     private let headLabel = UILabel()
     let tray = TrayView(frame: .zero)
     let memo = MemoOverlay(frame: .zero)
@@ -53,16 +55,18 @@ final class ReaderController: UIViewController, UITextViewDelegate {
 
         view.addSubview(scroll)
         view.layer.addSublayer(fade)
+        view.layer.addSublayer(bottomFade)      // 절 메뉴·말풍선·메모 창보다 뒤
         view.addSubview(topBar)
         view.addSubview(headLabel)
         view.addSubview(bubble)     // 안내를 띄울 때 showNote가 맨 앞으로 올린다
         view.addSubview(tray)
         view.addSubview(memo)
         tray.translatesAutoresizingMaskIntoConstraints = false     // 높이는 안의 단추가 정한다
+        trayBottom = tray.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -28)
         NSLayoutConstraint.activate([
+            trayBottom,
             tray.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
             tray.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
-            tray.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -28),
         ])
 
         tray.closeButton.addAction(UIAction { [weak self] _ in self?.clearSelection() }, for: .touchUpInside)
@@ -102,6 +106,10 @@ final class ReaderController: UIViewController, UITextViewDelegate {
         headLabel.frame = CGRect(x: 0, y: safe.top + 3, width: size.width, height: 18)
         fade.frame = CGRect(x: 0, y: safe.top + 24, width: size.width, height: 22)
         fade.colors = [Theme.bg, Theme.bg.withAlphaComponent(0)].map { $0.resolvedColor(with: traitCollection).cgColor }
+        // 화면 아래: 74~28pt는 옅어지고 그 아래는 바탕색(시안 read()의 탭 막대 없는 모양)
+        bottomFade.frame = CGRect(x: 0, y: size.height - 74, width: size.width, height: 74)
+        bottomFade.locations = [0, NSNumber(value: 46.0 / 74), 1]
+        bottomFade.colors = [Theme.bg.withAlphaComponent(0), Theme.bg, Theme.bg].map { $0.resolvedColor(with: traitCollection).cgColor }
         if size != builtFor && size.width > 0 {
             builtFor = size
             rebuild()
@@ -158,6 +166,7 @@ final class ReaderController: UIViewController, UITextViewDelegate {
 
         let allPainted = selection.verses.isSubset(of: page.highlighted)
         let hasLine = refs(selection.sorted).contains { store?.line($0) != nil }
+        trayBottom.constant = Theme.scale >= 1.3 ? -32 : -28
         tray.show(title: "샘터 " + selection.label(chapter: Sample.chapter), painted: allPainted, hasLine: hasLine)
         tray.isUserInteractionEnabled = true
         let wasHidden = tray.isHidden

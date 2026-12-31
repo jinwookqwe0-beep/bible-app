@@ -55,3 +55,24 @@ struct Motion {
         }
     }
 }
+
+/// 시안 도구.py의 'note' 그림. 24 격자에 꽉 찬 둥근 네모, 글줄 셋은 바탕이 비치게 뚫는다.
+enum NoteIcon {
+    static func image(size: CGFloat, canvas: CGFloat, color: UIColor) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: canvas, height: canvas)).image { context in
+            let c = context.cgContext
+            c.translateBy(x: (canvas - size) / 2, y: (canvas - size) / 2)
+            c.scaleBy(x: size / 24, y: size / 24)
+            color.setFill()
+            UIBezierPath(roundedRect: CGRect(x: 3, y: 3.4, width: 18, height: 17.2), cornerRadius: 4).fill()
+            c.setBlendMode(.clear)
+            c.setLineWidth(1.7)
+            c.setLineCap(.round)
+            for (y, end) in [(8.4, 16.8), (12.0, 16.8), (15.6, 12.4)] {
+                c.move(to: CGPoint(x: 7.2, y: y))
+                c.addLine(to: CGPoint(x: end, y: y))
+            }
+            c.strokePath()
+        }.withRenderingMode(.alwaysOriginal)
+    }
+}
