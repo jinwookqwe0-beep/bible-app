@@ -19,7 +19,8 @@ old=$(result) || true; [ -z "$old" ] || rm -f "$old"
 
 rec=
 if [ "$mode" = video ]; then
-  xcrun simctl io "$UDID" recordVideo "out/$name.mov" > "out/$name-record.log" 2>&1 &
+  # 기본(HEVC) 녹화는 가상 맥에서 긴 것의 뒷부분이 풀리지 않는다(Cannot Decode)
+  xcrun simctl io "$UDID" recordVideo --codec=h264 "out/$name.mov" > "out/$name-record.log" 2>&1 &
   rec=$!
   for _ in $(seq 20); do grep -q 'Recording started' "out/$name-record.log" && break; sleep 0.5; done
 fi
