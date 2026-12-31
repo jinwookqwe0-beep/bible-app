@@ -35,7 +35,30 @@ final class RootController: UIViewController {
         view.addSubview(note)
         bar.onSelect = { [weak self] in self?.select($0) }
         bar.onSearch = { [weak self] in self?.openSearch() }
-        reader.onBarHidden = { [weak self] in self?.setBarHidden($0) }
+        reader.onBarHidden = { [weak self] in
+            if self?.currentTab == .bible { self?.setBarHidden($0) }
+        }
+        reader.onSearch = { [weak self] in self?.openSearch() }
+        reader.onText = { [weak self] in self?.openSettings() }
+        reader.onPlan = { [weak self] in self?.select(.plan) }
+        reader.onFinished = { [weak self] in self?.showPlanFromLeft() }
+    }
+
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        applyAppearance()
+    }
+
+    /// "화면: 밝게/어둡게/아이폰대로". 시연의 -theme이 있으면 그것이 먼저다.
+    func applyAppearance() {
+        guard Launch.value("-theme") == nil else { return }
+        let style: UIUserInterfaceStyle
+        switch model.appearance {
+        case .light: style = .light
+        case .dark: style = .dark
+        case .system: style = .unspecified
+        }
+        view.window?.overrideUserInterfaceStyle = style
     }
 
     override func viewDidLayoutSubviews() {
@@ -66,11 +89,60 @@ final class RootController: UIViewController {
     func select(_ next: Tab) {
         note.isHidden = true
         guard next != currentTab else { return }
+        if currentTab == .bible { leaveReader() }
+        for screen in screens {      // 밀고 들어오는 중에 눌러도 화면이 밀린 채 남지 않게
+            screen.view.layer.removeAllAnimations()
+            screen.view.transform = .identity
+        }
         screens[currentTab.rawValue].view.isHidden = true
         screens[next.rawValue].view.isHidden = false
         currentTab = next
         bar.select(next, animated: true)
+        if next == .bible { reader.showChrome() } else { setBarHidden(false) }
         UIAccessibility.post(notification: .screenChanged, argument: nil)
+    }
+
+    private func leaveReader() {
+        reader.cancelPending()
+        reader.releaseEnd()
+        reader.saveVerse()
+    }
+
+    /// 오늘 몫을 다 읽음: 통독 화면이 왼쪽에서 밀고 들어온다
+    private func showPlanFromLeft() {
+        guard currentTab == .bible else { return }
+        if Theme.reduceMotion { return select(.plan) }
+        let plan: UIView = screens[Tab.plan.rawValue].view, reading: UIView = screens[Tab.bible.rawValue].view
+        let width = view.bounds.width
+        currentTab = .plan
+        bar.select(.plan, animated: true)
+        setBarHidden(false)
+        plan.transform = CGAffineTransform(translationX: -width, y: 0)
+        plan.isHidden = false
+        Motion.calm.run({
+            plan.transform = .identity
+            reading.transform = CGAffineTransform(translationX: width, y: 0)
+        }, done: { _ in
+            plan.transform = .identity
+            reading.transform = .identity
+            reading.isHidden = self.currentTab != .bible
+            self.reader.releaseEnd()
+            self.reader.saveVerse()
+            UIAccessibility.post(notification: .screenChanged, argument: nil)
+        })
+    }
+
+    /// 글자와 화면. 874 화면에서 506부터.
+    func openSettings() {
+        reader.holdPlace()
+        let content = SettingsView(model: model, credit: model.scripture?.credit ?? "")
+        content.onChange = { [weak self] in
+            self?.applyAppearance()
+            self?.reader.retype()
+        }
+        let sheet = SheetView.present(content, in: view, height: min(SettingsView.height, view.bounds.height - view.safeAreaInsets.top), dim: 0.12)
+        sheet.onClose = { [weak self] in self?.reader.releasePlace() }
+        self.sheet = sheet
     }
 
     /// 막대 숨기기와 보이기("산뜻"). 읽는 화면 아래의 옅어짐도 함께 바뀐다.

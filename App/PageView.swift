@@ -27,6 +27,13 @@ private final class StripView: UIView {
     }
 }
 
+/// 글자 설정에서 온 본문 모양
+struct Typeset: Equatable {
+    var zoom = 1.0           // 19pt 기준 본문 배율
+    var line = 34.0          // 19pt일 때의 줄 높이
+    var perLine = false      // 절마다 새 줄
+}
+
 /// 한 장의 본문. 낱말, 칠, 절 번호, 말풍선·쪽지를 배치(Flow) 좌표에 직접 그린다.
 /// 그림은 보이는 곳과 위아래 하나씩의 띠만 둔다(시편 119편은 한 뷰에 못 그린다).
 final class PageView: UIView {
@@ -44,6 +51,15 @@ final class PageView: UIView {
     private var strips: [Int: StripView] = [:]
     private var visible = CGRect.zero
     private(set) var maxStrips = 0             // 시연에서 센다
+    private(set) var layoutMillis = 0.0        // 마지막 배치를 만든 시간(시연에서 적는다)
+    private(set) var typeset = Typeset()
+    private var builtKey: Key?
+
+    /// 배치를 다시 만들어야 하는지 가르는 것. 같으면 다시 그리기만 한다.
+    private struct Key: Equatable {
+        let chapter: ChapterRef, width: CGFloat, safeTop: CGFloat, typeset: Typeset
+        let marks: [Int: Set<MarkKind>], texts: [String], title: String?
+    }
 
     static let side: CGFloat = 26
     private var zoom: CGFloat { CGFloat(metrics.zoom) }
@@ -69,7 +85,7 @@ final class PageView: UIView {
         let body = bodyFont, number = numberFont
         let tight = Set(verses.filter { if case .grouped = $0.kind { return true }; return false }.map(\.number))
         return Flow(verses: verses.map { ($0.number, $0.text) }, width: Double(width - 2 * Self.side), metrics: metrics,
-                    marks: marks, tight: tight) { s, kind in
+                    marks: marks, tight: tight, perLine: typeset.perLine) { s, kind in
             Double((s as NSString).size(withAttributes: [.font: kind == .body ? body : number]).width)
         }
     }
@@ -89,18 +105,27 @@ final class PageView: UIView {
         return CGRect(x: Self.side, y: y, width: bounds.width - 2 * Self.side, height: titleHeight)
     }
 
-    func rebuild(width: CGFloat, safeTop: CGFloat) {
+    func rebuild(width: CGFloat, safeTop: CGFloat, typeset next: Typeset) {
         top = safeTop - 62
-        let z = Double(Theme.scale)
-        metrics = ReadMetrics(lineHeight: 34 * z, gap: 8, numGap: 3.5, zoom: z)
-        titleHeight = title.map {
-            ($0 as NSString).boundingRect(with: CGSize(width: width - 2 * Self.side, height: .greatestFiniteMagnitude),
-                                          options: .usesLineFragmentOrigin, attributes: titleAttributes, context: nil).height.rounded(.up)
-        } ?? 0
-        let f = makeFlow(width: width)
-        flow = f
-        // 마지막 절도 절 메뉴 위로 올라올 수 있게 아래를 비워 둔다
-        frame = CGRect(x: 0, y: 0, width: width, height: (baseline(f.lineCount - 1) + 360).rounded(.up))
+        typeset = next
+        let z = next.zoom
+        metrics = ReadMetrics(lineHeight: next.line * z, gap: 8, numGap: 3.5, zoom: z)
+        let key = Key(chapter: chapter, width: width, safeTop: safeTop, typeset: next,
+                      marks: marks, texts: verses.map(\.text), title: title)
+        if key != builtKey {
+            builtKey = key
+            let start = CACurrentMediaTime()
+            titleHeight = title.map {
+                ($0 as NSString).boundingRect(with: CGSize(width: width - 2 * Self.side, height: .greatestFiniteMagnitude),
+                                              options: .usesLineFragmentOrigin, attributes: titleAttributes, context: nil).height.rounded(.up)
+            } ?? 0
+            let f = makeFlow(width: width)
+            flow = f
+            layoutMillis = (CACurrentMediaTime() - start) * 1000
+            // 마지막 절이 절 메뉴 위로 올라오고, 장 끝 단추와 저작권 줄이 막대 위에 놓일 만큼 아래를 비운다(시안 자유 장 끝: 874-490)
+            let room: CGFloat = Theme.scale >= 1.3 ? 460 : 384
+            frame = CGRect(x: 0, y: 0, width: width, height: (baseline(f.lineCount - 1) + room).rounded(.up))
+        }
         // 있는 띠는 버리지 않고 다시 그린다. 새로 만들면 빈 화면에서 옅게 떠올라 깜빡인다.
         tile(visible)
         strips.values.forEach { $0.setNeedsDisplay() }
@@ -143,7 +168,21 @@ final class PageView: UIView {
         }
     }
 
-    func baseline(_ line: Int) -> CGFloat { 226 + (zoom - 1) * 22 + top + titleHeight + CGFloat(line) * CGFloat(metrics.lineHeight) }
+    private var firstBaseline: CGFloat { 226 + (zoom - 1) * 22 + top + titleHeight }
+    func baseline(_ line: Int) -> CGFloat {
+        guard let flow, !flow.ys.isEmpty else { return firstBaseline }
+        return firstBaseline + CGFloat(flow.ys[min(max(0, line), flow.ys.count - 1)])
+    }
+    var lastBaseline: CGFloat { baseline((flow?.lineCount ?? 1) - 1) }
+
+    /// 보이는 곳(이 뷰의 y)에서 읽던 자리와 그 줄의 밑줄선
+    func anchor(top: CGFloat, bottom: CGFloat) -> (anchor: ReadAnchor, y: CGFloat)? {
+        guard let a = flow?.anchor(top: Double(top - firstBaseline), bottom: Double(bottom - firstBaseline), metrics: metrics),
+              let y = y(of: a) else { return nil }
+        return (a, y)
+    }
+
+    func y(of a: ReadAnchor) -> CGFloat? { flow?.y(of: a).map { firstBaseline + CGFloat($0) } }
 
     func hit(_ p: CGPoint) -> Flow.Hit? {
         flow?.hit(x: Double(p.x - Self.side), y: Double(p.y - baseline(0)), metrics: metrics)

@@ -81,7 +81,8 @@ final class Demo {
         let size = root.view.window?.bounds.size ?? UIScreen.main.bounds.size
         let text = (failures.isEmpty ? "PASS" : "FAIL: " + failures.joined(separator: ", "))
             + "\n화면 \(Int(size.width))x\(Int(size.height))\n"
-            + String(format: "본문 읽기 %.2f초, 띠 최대 %d\n", model.loadSeconds, reader.isViewLoaded ? reader.page.maxStrips : 0)
+            + String(format: "본문 읽기 %.2f초, 띠 최대 %d, 지금 장 배치 %.1fms\n", model.loadSeconds,
+                     reader.isViewLoaded ? reader.page.maxStrips : 0, reader.isViewLoaded ? reader.page.layoutMillis : 0)
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         try? text.write(to: folder.appendingPathComponent("result-\(Launch.value("-out") ?? scene).txt"),
                         atomically: true, encoding: .utf8)
@@ -134,13 +135,13 @@ final class Demo {
         switch scene {
         case "parts", "idle", "read", "tab-plan": break
         case "tab-memo": press(root.bar, label: "메모"); await wait(0.6); check(root.currentTab == .memo, "메모 탭이 안 열림")
-        case "bar-hidden": root.setBarHidden(true); await wait(0.6)
+        case "bar-hidden":
+            reader.fingerScroll(by: 300)
+            await wait(0.6)
+            check(root.barHidden && reader.head.compact, "읽어 내려가도 막대가 안 숨음")
         case "before": await scrollTo(verse: 7, screenY: 200)      // picked와 겹쳐 볼 고르기 전 화면
         case "picked": await picked()
-        case "painted":
-            await painted()
-            root.setBarHidden(true)          // 막대가 없던 앞 판 사진과 본문 자리를 견주려고
-            await wait(0.6)
+        case "painted": await painted()
         case "repick": await repick(9)          // 칠한 절을 다시 고른 메뉴(한 줄 없음)
         case "repick-line": await repick(10)    // 한 줄 있음
         case "memo": await memo()
@@ -162,6 +163,23 @@ final class Demo {
         case "none-same": await noneSame()
         case "keep-write": await keepWrite()
         case "keep-check": await keepCheck()
+        case "plan": await ruthPlan()
+        case "plan-end": await ruthEnd()
+        case "plan-undo": await ruthUndo()
+        case "plan-flow": await readFlow()
+        case "free-end": await freeEnd()
+        case "one": await genesisPlan()
+        case "one-end": await genesisEnd()
+        case "one-undo": await genesisDone()
+        case "one-flow": await genesisEnd(); press(end: reader.end.readButton); await wait(2)
+            check(root.currentTab == .plan, "통독 화면으로 안 넘어감")
+        case "turn": await turns()
+        case "bar-video": await barMoves()
+        case "settings": await openSettings()
+        case "settings-keep": await settingsKeep()
+        case "per-line": await reshape { self.model.versePerLine = true }
+        case "wide": await reshape { self.model.lineHeight = 38 }
+        case "narrow": await reshape { self.model.lineHeight = 30 }
         default: check(false, "모르는 장면 \(scene)")
         }
     }
@@ -329,6 +347,233 @@ final class Demo {
         await wait(0.9)
     }
 
+    // MARK: 통독과 장 끝
+
+    private func plan(perDay: Int, through last: ChapterRef, open chapter: ChapterRef) async {
+        do {
+            try model.write { store in
+                _ = try store.correctPosition(through: last)
+                try store.setPerDay(perDay)
+            }
+        } catch { check(false, "통독 준비 실패") }
+        reader.open(chapter, mode: .plan)
+        await wait(0.8)
+    }
+
+    private func isRead(_ c: ChapterRef) -> Bool { model.store?.isRead(c) == true }
+
+    private func press(end button: UIButton?) {
+        guard let button else { return check(false, "장 끝 단추 없음") }
+        button.sendActions(for: .touchUpInside)
+    }
+
+    /// 마지막 줄의 밑줄선이 화면 y에 오게. finger면 손가락으로 내린 것처럼(작은 머리, 막대 숨김).
+    private func toEnd(_ baseline: CGFloat, finger: Bool) async {
+        let y = max(0, reader.page.lastBaseline - baseline)
+        if finger { reader.fingerScroll(by: y - reader.scroll.contentOffset.y) }
+        else { reader.scroll.setContentOffset(CGPoint(x: 0, y: y), animated: false) }
+        await wait(0.6)
+    }
+
+    private func ruthPlan() async {
+        await plan(perDay: 4, through: ChapterRef(7, 21), open: ChapterRef(8, 1))
+        check(reader.head.planTitle == "오늘 통독 1/4", "머리 \(reader.head.planTitle ?? "없음")")
+    }
+
+    private func ruthEnd() async {
+        await ruthPlan()
+        do {
+            try model.write { store in
+                try store.paint([Ref(8, 1, 17)])
+                try store.setLine(Ref(8, 1, 17), keptLine)
+            }
+        } catch { check(false, "저장 실패") }
+        await toEnd(666, finger: true)
+        check(reader.end.readButton != nil && root.barHidden, "읽음 큰 단추가 아님")
+        check(!isRead(ChapterRef(8, 1)), "끝까지 내렸더니 읽음이 됨")
+    }
+
+    /// 읽음을 누르면 2장으로 가고, 돌아오면 되돌리기 모양
+    private func ruthUndo() async {
+        await ruthEnd()
+        press(end: reader.end.readButton)
+        press(end: reader.end.readButton)          // 두 번 눌러도 한 번만
+        check(isRead(ChapterRef(8, 1)), "누른 즉시 저장되지 않음")
+        await wait(1.6)
+        check(reader.page.chapter == ChapterRef(8, 2) && !isRead(ChapterRef(8, 2)), "2장으로 안 감")
+        check(!root.barHidden && reader.scroll.contentOffset.y == 0, "새 장이 맨 위·막대 있음이 아님")
+        await swipe(260, velocity: 600)
+        check(reader.page.chapter == ChapterRef(8, 1), "밀어서 1장으로 안 돌아옴")
+        await toEnd(666, finger: true)
+        check(reader.end.undoButton != nil, "되돌리기 모양이 아님")
+    }
+
+    /// 녹화: 읽음 표시. 뒤에 돌아와 되돌리기까지.
+    private func readFlow() async {
+        await ruthUndo()
+        press(end: reader.end.undoButton)
+        await wait(1)
+        check(!isRead(ChapterRef(8, 1)) && reader.end.readButton != nil, "되돌리기가 안 됨")
+    }
+
+    private func freeEnd() async {
+        reader.open(ChapterRef(8, 1), mode: .free)
+        await wait(0.8)
+        await toEnd(490, finger: false)
+        check(reader.end.goButtons.count == 2 && reader.head.planTitle == nil && !root.barHidden, "자유 장 끝이 아님")
+    }
+
+    private func genesisPlan() async {
+        await plan(perDay: 1, through: ChapterRef(1, 11), open: ChapterRef(1, 12))
+        check(reader.head.planTitle == "오늘 통독", "머리 \(reader.head.planTitle ?? "없음")")
+    }
+
+    private func genesisEnd() async {
+        await genesisPlan()
+        await toEnd(602, finger: true)
+        check(reader.end.readButton != nil, "읽음 큰 단추가 아님")
+    }
+
+    private func genesisDone() async {
+        await genesisEnd()
+        press(end: reader.end.readButton)
+        await wait(2)
+        check(root.currentTab == .plan && isRead(ChapterRef(1, 12)), "통독 화면으로 안 넘어감")
+        press(root.bar, label: "성경")
+        await wait(0.6)
+        await toEnd(602, finger: true)
+        check(reader.end.undoButton != nil && reader.end.goButtons.count == 1, "되돌리기 모양이 아님")
+    }
+
+    // MARK: 손짓
+
+    /// 진짜 손짓과 같은 길: 잡고, 옮기고, 놓는다
+    private func swipe(_ distance: CGFloat, velocity: CGFloat = 0) async {
+        reader.beginDrag()
+        for i in 1...18 {
+            reader.drag(by: distance * CGFloat(i) / 18)
+            await wait(0.016)
+        }
+        reader.endDrag(velocity: velocity)
+        await wait(1)
+    }
+
+    private func at(_ book: Int, _ chapter: Int, _ name: String) {
+        check(reader.page.chapter == ChapterRef(book, chapter) && model.lastPlace == ChapterRef(book, chapter)
+              && reader.head.title == Canon.title(ChapterRef(book, chapter)), name)
+    }
+
+    private func turns() async {
+        await swipe(-120)
+        at(8, 1, "짧게 밀었는데 넘어감")
+        await swipe(-260, velocity: -600)
+        at(8, 2, "다음 장으로 안 감")
+        check(reader.scroll.contentOffset.y == 0 && !root.barHidden, "새 장이 맨 위·막대 있음이 아님")
+        await swipe(260, velocity: 600)
+        at(8, 1, "앞 장으로 안 감")
+        await press(verse: 3)
+        await swipe(-100)
+        check(reader.selection.sorted == [3], "제자리인데 고른 절이 풀림")
+        await swipe(-300, velocity: -700)
+        at(8, 2, "고른 채 넘기기")
+        check(reader.selection.isEmpty && reader.tray.isHidden && !root.barHidden, "넘겼는데 메뉴가 남음")
+        // 넘어가는 중에 다시 잡기: 한 번에 한 장씩
+        reader.beginDrag()
+        reader.drag(by: -250)
+        reader.endDrag(velocity: -700)
+        await wait(0.1)
+        await swipe(-250, velocity: -700)
+        at(8, 4, "잇따라 두 번 밀기")
+        check(model.store?.records.reads.isEmpty == true, "넘겼더니 읽음이 됨")
+        reader.open(ChapterRef(1, 1))
+        await wait(0.6)
+        await swipe(300, velocity: 800)
+        at(1, 1, "창세기 1장 앞으로 넘어감")
+    }
+
+    /// 녹화: 막대 숨기기
+    private func barMoves() async {
+        for _ in 0..<25 {
+            reader.fingerScroll(by: 10)
+            await wait(0.02)
+        }
+        await wait(1)
+        check(root.barHidden && reader.head.compact, "안 숨음")
+        for _ in 0..<6 {
+            reader.fingerScroll(by: -5)
+            await wait(0.02)
+        }
+        await wait(1)
+        check(!root.barHidden && !reader.head.compact, "위로 올려도 안 나옴")
+        reader.fingerScroll(by: 80)
+        await wait(1)
+        await press(verse: 7)
+        press(reader.tray.closeButton)
+        await wait(1)
+        check(!root.barHidden && !reader.head.compact, "메뉴를 닫아도 안 돌아옴")
+    }
+
+    // MARK: 글자 설정
+
+    private func openSettings() async {
+        await ruthPlan()
+        press(reader.head.textButton)
+        await wait(1)
+        check(root.sheet?.isOpen == true, "글자 설정 창이 안 열림")
+    }
+
+    private func find<T: UIView>(_ type: T.Type, in view: UIView) -> T? {
+        if let found = view as? T { return found }
+        for sub in view.subviews { if let found = find(type, in: sub) { return found } }
+        return nil
+    }
+
+    /// 글자를 바꿔도 읽던 절이 그 자리에 있다
+    private func settingsKeep() async {
+        await scrollTo(verse: 9, screenY: 250)
+        guard let before = reader.capture() else { return check(false, "읽던 절 없음") }
+        press(reader.head.textButton)
+        await wait(1)
+        guard let slider = find(SizeSlider.self, in: root.view) else { return check(false, "막대 없음") }
+        for size in [23, 15, 25, 21] {
+            slider.set(size)
+            await wait(0.3)
+            let y = reader.page.y(of: before.anchor).map { $0 - reader.scroll.contentOffset.y }
+            check(y.map { abs($0 - before.screenY) < 1 } == true, "크기 \(size)에서 읽던 절이 밀림")
+            check(abs(reader.page.typeset.zoom - ReadSettings.zoom(size: size, scale: Double(Theme.scale))) < 0.001, "크기 \(size)가 안 먹음")
+        }
+        model.versePerLine = true
+        reader.retype()
+        await wait(0.3)
+        let y = reader.page.y(of: before.anchor).map { $0 - reader.scroll.contentOffset.y }
+        check(y.map { abs($0 - before.screenY) < 1 } == true, "절마다 새 줄에서 읽던 절이 밀림")
+    }
+
+    private func reshape(_ change: () -> Void) async {
+        change()
+        reader.retype()
+        await wait(0.8)
+        check(reader.page.flow != nil, "배치 없음")
+    }
+
+    /// 창의 "화면: 어둡게"를 고르면 바로 어두워진다(-theme 없이 도는 장면에서만)
+    private func chooseDark() async {
+        press(reader.head.textButton)
+        await wait(1)
+        guard let host = root.sheet, let choice = segments("화면", in: host) else { return check(false, "화면 고르기 없음") }
+        choice.select(1)
+        await wait(0.8)
+        check(root.view.traitCollection.userInterfaceStyle == .dark, "어둡게를 골라도 안 바뀜")
+        host.close()
+        await wait(0.8)
+    }
+
+    private func segments(_ label: String, in view: UIView) -> SegmentsView? {
+        if let found = view as? SegmentsView, found.accessibilityLabel == label { return found }
+        for sub in view.subviews { if let found = segments(label, in: sub) { return found } }
+        return nil
+    }
+
     // MARK: 껐다 켜기
 
     private let keptLine = "먼저 온 사람보다 멀리서 온 사람", keptMemo = "시연 메모"
@@ -336,13 +581,24 @@ final class Demo {
     private func keepWrite() async {
         await painted()
         do { try model.write { try $0.setRead(ChapterRef(8, 1), true) } } catch { check(false, "읽음 저장 실패") }
-        model.lastPlace = ChapterRef(19, 23)
-        await wait(0.5)
         checkKept()
+        model.fontSize = 21
+        await chooseDark()
+        await open(19, 119)
+        reader.fingerScroll(by: 1500)
+        await wait(0.5)
+        check(model.lastVerse?.verse(in: ChapterRef(19, 119)) != nil, "읽던 절이 안 남음")
     }
 
     private func keepCheck() async {
-        check(model.lastPlace == ChapterRef(19, 23), "마지막 자리가 안 남음")
+        check(model.lastPlace == ChapterRef(19, 119), "마지막 자리가 안 남음")
+        check(model.fontSize == 21, "글자 크기가 안 남음")
+        check(model.appearance == .dark && root.view.traitCollection.userInterfaceStyle == .dark, "어두운 화면이 안 남음")
+        if let verse = model.lastVerse?.verse(in: ChapterRef(19, 119)), let place = reader.capture() {
+            check(place.anchor.verse == verse, "읽던 절 \(verse) 대신 \(place.anchor.verse)")
+        } else {
+            check(false, "읽던 절이 없음")
+        }
         checkKept()
         await open(8, 1)
         await scrollTo(verse: 9, screenY: 260)

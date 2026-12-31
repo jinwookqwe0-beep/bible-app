@@ -15,6 +15,16 @@
 1 shot  repick-wide    -                       repick      -scale 1.29
 2 shot  repick-big     -                       repick      -scale 1.42
 2 shot  repick-dark    -                       repick      -theme dark
+1 shot  plan           02-읽기-밝게            plan        -theme light
+1 shot  plan-dark      02-읽기-어둡게          plan        -theme dark
+1 shot  plan-end       02-읽기-통독장끝        plan-end
+1 shot  plan-undo      02-읽기-읽음되돌리기    plan-undo
+1 shot  free-end       02-읽기-자유롭게-장끝   free-end
+1 shot  plan-undo-big  -                       plan-undo   -scale 1.42
+1 shot  free-end-big   -                       free-end    -scale 1.42
+1 shot  one            01-하루1장-읽기         one
+1 shot  one-end        01-하루1장-장끝         one-end
+1 shot  one-undo       01-하루1장-읽음되돌리기 one-undo
 2 shot  memo           04-메모쓰기             memo
 2 shot  memo-dark      -                       memo        -theme dark
 2 shot  memo-plain     -                       memo        -memo plain
@@ -26,6 +36,11 @@
 2 video memo-video     -                       memo        -delay 6
 # 칠하는 순간에 본문이 깜빡이지 않는지 녹화로 본다
 2 video paint-video    -                       painted     -delay 6
+2 video turn-video     -                       turn        -delay 6
+2 video read-video     -                       plan-flow   -delay 6
+2 video one-video      -                       one-flow    -delay 6
+2 video bar-video      -                       bar-video   -delay 6
+2 shot  turn-reduce    -                       turn        -reduceMotion 1
 # 껐다 켜기: 두 줄은 이 순서로 같은 작업에서 돈다
 2 shot  keep-write     -                       keep-write  -store kept
 2 shot  keep-check     -                       keep-check  -store kept -keep 1
@@ -56,4 +71,12 @@
 3 shot  long-verse     08-긴절                 long-verse
 3 shot  title          -                       title
 3 shot  none-same      -                       none-same
+3 shot  settings       02-읽기-글자설정        settings
+3 shot  settings-dark  -                       settings    -theme dark
+3 shot  settings-big   -                       settings    -scale 1.42
+3 shot  settings-keep  -                       settings-keep
+3 shot  per-line       비교-문단               per-line
+3 shot  wide           -                       wide
+3 shot  narrow         -                       narrow
+3 shot  read-big       08-큰글자-읽기          read        -scale 1.42
 3 plain plain          -                       -

@@ -39,7 +39,78 @@ final class UITests: XCTestCase {
         app.buttons["통독"].tap()
         XCTAssertTrue(app.staticTexts["통독"].waitForExistence(timeout: 10), "통독 탭")
         app.buttons["성경"].tap()
-        XCTAssertTrue(app.staticTexts["룻기 1장"].waitForExistence(timeout: 10), "성경 탭")
+        XCTAssertTrue(chapter(app, "룻기 1장").waitForExistence(timeout: 10), "성경 탭")
+    }
+
+    private func chapter(_ app: XCUIApplication, _ title: String) -> XCUIElement { app.buttons["\(title), 권과 장 고르기"] }
+
+    /// 왼쪽·오른쪽으로 밀면 넘어가고, 짧게 밀면 제자리, 세로로 밀면 장은 그대로이고 막대가 숨었다 나온다
+    func testSwipeAndScroll() {
+        let app = launch(["-demo", "idle"])
+        XCTAssertTrue(chapter(app, "룻기 1장").waitForExistence(timeout: 90), "본문이 안 뜸")
+        sleep(3)
+        app.swipeLeft()
+        XCTAssertTrue(chapter(app, "룻기 2장").waitForExistence(timeout: 10), "왼쪽으로 밀어도 안 넘어감")
+        app.swipeRight()
+        XCTAssertTrue(chapter(app, "룻기 1장").waitForExistence(timeout: 10), "오른쪽으로 밀어도 안 돌아옴")
+        sleep(1)
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(1)
+        XCTAssertTrue(chapter(app, "룻기 1장").exists, "짧게 밀었는데 넘어감")
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["찾기"].waitForNonExistence(timeout: 10), "내려 읽어도 막대가 안 숨음")
+        XCTAssertTrue(app.staticTexts["룻기 1장"].exists, "세로로 밀었는데 장이 바뀜")
+        shot("ui-reading")
+        app.swipeDown()
+        XCTAssertTrue(app.buttons["찾기"].waitForExistence(timeout: 10), "올려도 막대가 안 나옴")
+    }
+
+    private func swipeUp(_ app: XCUIApplication, until element: XCUIElement) {
+        for _ in 0..<15 where !(element.exists && element.isHittable) { app.swipeUp() }
+        sleep(1)
+    }
+
+    func testReadAndUndo() {
+        let app = launch(["-demo", "plan"])
+        XCTAssertTrue(chapter(app, "룻기 1장").waitForExistence(timeout: 90), "본문이 안 뜸")
+        sleep(3)
+        let read = app.buttons["1장 읽음"], undo = app.buttons["되돌리기"]
+        swipeUp(app, until: read)
+        read.tap()
+        XCTAssertTrue(chapter(app, "룻기 2장").waitForExistence(timeout: 10), "읽음 뒤 2장이 안 옴")
+        sleep(1)
+        app.swipeRight()
+        XCTAssertTrue(chapter(app, "룻기 1장").waitForExistence(timeout: 10), "1장으로 안 돌아옴")
+        sleep(1)
+        swipeUp(app, until: undo)
+        undo.tap()
+        XCTAssertTrue(read.waitForExistence(timeout: 10), "되돌려도 읽음 단추가 안 돌아옴")
+        shot("ui-undo")
+    }
+
+    func testTextSizeStays() {
+        var app = launch(["-demo", "idle", "-store", "ui-size"])
+        XCTAssertTrue(chapter(app, "룻기 1장").waitForExistence(timeout: 90), "본문이 안 뜸")
+        sleep(3)
+        app.buttons["글자와 화면"].tap()
+        let slider = app.descendants(matching: .any)["글자 크기"].firstMatch
+        XCTAssertTrue(slider.waitForExistence(timeout: 10), "글자 설정 창이 안 뜸")
+        sleep(1)
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        sleep(1)
+        let chosen = slider.value as? String
+        XCTAssertNotEqual(chosen, "19", "크기가 안 바뀜")
+        shot("ui-size")
+        app.terminate()
+        app = launch(["-demo", "idle", "-store", "ui-size", "-keep", "1"])
+        XCTAssertTrue(chapter(app, "룻기 1장").waitForExistence(timeout: 90), "다시 켠 뒤 본문이 안 뜸")
+        sleep(3)
+        app.buttons["글자와 화면"].tap()
+        let again = app.descendants(matching: .any)["글자 크기"].firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: 10), "글자 설정 창이 안 뜸")
+        XCTAssertEqual(again.value as? String, chosen, "다시 켜니 크기가 안 남음")
     }
 
     func testDragSheetDown() {

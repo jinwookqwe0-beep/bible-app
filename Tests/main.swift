@@ -512,6 +512,117 @@ do {
     check(verseMarks(book: 8, chapter: 1, records: r) == [3: [.line, .memo]], "메모는 마지막 절, 지운 것은 없음")
 }
 
+// MARK: 장 넘기기, 장 끝, 막대 숨기기, 절마다 새 줄, 읽던 절
+do {
+    let w = 402.0
+    func go(_ offset: Double, _ v: Double, prev: Bool = true, next: Bool = true) -> Int {
+        Turn.settle(offset: offset, velocity: v, width: w, hasPrevious: prev, hasNext: next)
+    }
+    check(go(-200, 0) == 0 && go(-202, 0) == 1 && go(200, 0) == 0 && go(202, 0) == -1, "절반 바로 앞뒤")
+    check(go(-201, 0) == 0, "딱 절반은 제자리")
+    check(go(-50, -400) == 0 && go(-50, -401) == 1 && go(50, 400) == 0 && go(50, 401) == -1, "400pt/초 앞뒤")
+    check(go(-300, 500) == 0 && go(300, -500) == 0, "자리와 빠르기가 반대면 빠르기가 이긴다")
+    check(go(241, -500) == 0, "앞 장 쪽으로 끌고 반대로 튕기면 제자리(다음 장이 아님)")
+    check(go(0, -500) == 1 && go(0, 500) == -1, "제자리에서 튕기기")
+    check(go(300, 0, prev: false) == 0 && go(50, 900, prev: false) == 0 && go(-300, -900, next: false) == 0, "끝 장")
+    check(Turn.rubber(0, width: w) == 0 && Turn.rubber(100, width: w) > 0 && Turn.rubber(100, width: w) < 55
+          && Turn.rubber(-100, width: w) == -Turn.rubber(100, width: w), "버티기")
+    check(Turn.rubber(4000, width: w) < w, "버티기는 화면 폭을 넘지 않음")
+    check(Turn.follow(-90, width: w, hasPrevious: true, hasNext: true) == -90, "손가락을 그대로")
+    check(Turn.follow(90, width: w, hasPrevious: false, hasNext: true) < 90 * 0.6, "첫 장에서 버팀")
+    check(Turn.follow(-900, width: w, hasPrevious: true, hasNext: true) == -w, "한 번에 한 장")
+    check(Turn.titleProgress(-w * 0.4, width: w) < 1e-9 && abs(Turn.titleProgress(w * 0.5, width: w) - 0.5) < 1e-9
+          && Turn.titleProgress(w * 0.6, width: w) > 1 - 1e-9, "제목은 0.4~0.6")
+
+    check(Canon.neighbor(ChapterRef(1, 1), -1) == nil && Canon.neighbor(ChapterRef(66, 22), 1) == nil, "성경의 양 끝")
+    check(Canon.neighbor(ChapterRef(8, 1), -1) == ChapterRef(7, 21), "룻기 1장 앞은 사사기 21장")
+    check(Canon.neighbor(ChapterRef(39, 4), 1) == ChapterRef(40, 1), "말라기 4장 뒤는 마태복음 1장")
+
+    // 장 끝
+    func end(_ c: ChapterRef, plan: Bool = true, share: [ChapterRef], next: ChapterRef?, read: Set<ChapterRef> = []) -> ChapterEnd {
+        ChapterEnd(c, plan: plan, today: Store.Today(chapters: share, unread: share.filter { !read.contains($0) }, next: next),
+                   isRead: { read.contains($0) })
+    }
+    let r = (1...4).map { ChapterRef(8, $0) }
+    let free = end(r[0], plan: false, share: r, next: ChapterRef(9, 1))
+    check(free.kind == .free(previous: ChapterRef(7, 21), next: r[1]) && free.header == nil, "자유")
+    let first = end(r[0], share: r, next: ChapterRef(9, 1))
+    check(first.kind == .mark(target: r[1]) && first.header == ChapterEnd.Header(title: "오늘 통독 1/4", fraction: 0), "몫의 안 읽은 장")
+    let skipped = end(r[2], share: r, next: ChapterRef(9, 1), read: [r[1], r[3]])
+    check(skipped.kind == .mark(target: r[0]) && skipped.header == ChapterEnd.Header(title: "오늘 통독 3/4", fraction: 0.5), "뒤에 없으면 첫 안 읽은 장")
+    check(end(r[0], share: r, next: nil, read: [r[1]]).kind == .mark(target: r[2]), "건너뛰어 읽은 장은 넘어감")
+    let apart = [ChapterRef(8, 3), ChapterRef(8, 4), ChapterRef(9, 2)]
+    check(end(apart[1], share: apart, next: nil).kind == .mark(target: apart[2]), "떨어진 몫")
+    check(end(r[3], share: r, next: ChapterRef(9, 1), read: [r[0], r[1], r[2]]).kind == .mark(target: nil), "마지막 안 읽은 장은 통독으로")
+    let done = end(r[0], share: r, next: ChapterRef(9, 1), read: [r[0]])
+    check(done.kind == .done(next: r[1]) && done.header?.title == "오늘 통독 1/4" && done.header?.fraction == 0.25, "읽은 장")
+    let extra = end(ChapterRef(9, 1), share: r, next: ChapterRef(9, 1), read: Set(r))
+    check(extra.kind == .mark(target: nil) && extra.header == ChapterEnd.Header(title: "오늘 통독", fraction: 0), "몫을 다 읽은 뒤의 다음 장")
+    let other = end(ChapterRef(19, 1), share: r, next: ChapterRef(9, 1))
+    check(other.kind == .free(previous: ChapterRef(18, 42), next: ChapterRef(19, 2)) && other.header == nil, "몫 밖의 안 읽은 장은 자유와 같음")
+    check(end(ChapterRef(9, 1), share: r, next: ChapterRef(9, 1)).header == nil, "몫이 남았으면 다음 장은 몫 밖")
+    let one = end(ChapterRef(1, 12), share: [ChapterRef(1, 12)], next: ChapterRef(1, 13), read: Set((1...11).map { ChapterRef(1, $0) }))
+    check(one.kind == .mark(target: nil) && one.header?.title == "오늘 통독" && abs(one.header!.fraction - 11.0 / 50) < 1e-9, "하루 1장은 그 권의 진도")
+    let outsideRead = end(ChapterRef(1, 3), share: r, next: nil, read: [ChapterRef(1, 3)])
+    check(outsideRead.header?.title == "오늘 통독" && outsideRead.kind == .done(next: ChapterRef(1, 4)), "몫 밖의 읽은 장")
+    check(end(ChapterRef(1, 1), plan: false, share: [], next: nil).kind == .free(previous: nil, next: ChapterRef(1, 2)), "창세기 1장 앞 단추 없음")
+    check(ChapterEnd.readLabel(r[0]) == "1장 읽음" && ChapterEnd.readLabel(ChapterRef(19, 1)) == "1편 읽음", "읽음 글")
+    check(ChapterEnd.goLabel(r[1], from: r[0]) == "2장으로" && ChapterEnd.goLabel(ChapterRef(19, 2), from: ChapterRef(19, 1)) == "2편으로", "다음 장 글")
+    check(ChapterEnd.goLabel(ChapterRef(2, 1), from: ChapterRef(1, 50)) == "출애굽기 1장으로"
+          && ChapterEnd.goLabel(ChapterRef(2, 1), from: ChapterRef(1, 50), short: true) == "출 1장으로", "다른 권")
+
+    // 막대 숨기기
+    var h = ScrollHide()
+    h.scrolled(from: 0, to: 12, max: 1000); check(!h.hidden, "12pt까지는 그대로")
+    h.scrolled(from: 12, to: 13, max: 1000); check(h.hidden, "12pt를 넘으면 숨김")
+    h.scrolled(from: 13, to: 5, max: 1000); check(h.hidden, "위로 8pt는 그대로")
+    h.scrolled(from: 5, to: 9, max: 1000); h.scrolled(from: 9, to: 1, max: 1000); check(h.hidden, "방향이 바뀌면 다시 셈")
+    h.scrolled(from: 40, to: 28, max: 1000); check(!h.hidden, "위로 12pt면 다시")
+    h.scrolled(from: 28, to: 48, max: 1000); check(h.hidden, "다시 숨김")
+    h.scrolled(from: 48, to: -3, max: 1000); check(!h.hidden, "맨 위면 다시")
+    h.scrolled(from: -3, to: -60, max: 1000); h.scrolled(from: -60, to: 0, max: 1000); check(!h.hidden, "위에서 튕김은 안 셈")
+    h.scrolled(from: 900, to: 1000, max: 1000); check(h.hidden, "맨 아래까지")
+    h.scrolled(from: 1000, to: 1070, max: 1000); h.scrolled(from: 1070, to: 1000, max: 1000); check(h.hidden, "아래에서 튕김은 안 셈")
+    h.reset(); h.scrolled(from: 100, to: 108, max: 1000); check(!h.hidden, "처음부터 다시 셈")
+    var short = ScrollHide()
+    short.scrolled(from: 0, to: 40, max: -100); check(!short.hidden, "짧은 장은 튕겨도 안 숨김")
+
+    // 본문 배율
+    check(ReadSettings.zoom(size: 19, scale: 1) == 1 && abs(ReadSettings.zoom(size: 25, scale: 1) - 25.0 / 19) < 1e-9, "본문 배율")
+    check(abs(ReadSettings.zoom(size: 25, scale: 1.42) - 27.0 / 19) < 1e-9, "27pt를 넘지 않음")
+    check(LastVerse("8.1.16")?.verse(in: ChapterRef(8, 1)) == 16 && LastVerse("8.1.16")?.verse(in: ChapterRef(8, 2)) == nil
+          && LastVerse("8.1") == nil && LastVerse(Ref(8, 1, 16)).text == "8.1.16", "마지막 읽던 절")
+
+    // 절마다 새 줄
+    let width: (String, PieceKind) -> Double = { s, k in k == .number ? Double(s.count) * 6 : s == " " ? 5 : Double(s.count) * 10 }
+    let m = ReadMetrics()
+    let verses = [(number: 1, text: "가나 다라"), (number: 2, text: "마바"), (number: 3, text: "상동"), (number: 4, text: "차카 타파 하")]
+    let run = Flow(verses: verses, width: 200, metrics: m, measure: width)
+    check(run.ys == (0..<run.lineCount).map { Double($0) * 34 }, "이어서는 줄 높이의 배수")
+    let line = Flow(verses: verses, width: 200, metrics: m, tight: [3], perLine: true, measure: width)
+    check(line.numbers.map(\.line) == [0, 1, 2, 3] && line.numbers.allSatisfy { $0.x == 0 }, "절마다 새 줄")
+    let gap = 34 * 0.32
+    check(line.ys == [0, 34 + gap, 68 + gap, 102 + 2 * gap], "틈은 줄 높이의 0.32배, 상동 앞은 없음")
+    check(line.hit(x: 20, y: 34 + gap - 5, metrics: m) == .verse(2), "벌어진 곳의 절")
+    check(line.hit(x: 20, y: 12, metrics: m) == .verse(1) && line.hit(x: 20, y: 20, metrics: m) == .verse(2), "틈은 가까운 절")
+    check(line.hit(x: 20, y: 500, metrics: m) == nil, "아래 빈 곳")
+    let marked = Flow(verses: verses, width: 200, metrics: m, marks: [2: [.line]], perLine: true, measure: width)
+    let t = marked.tails[2]!
+    check(marked.hit(x: t.x + 9, y: marked.ys[t.line] - 6, metrics: m) == .mark(2, .line), "벌어진 줄의 표시 누르기")
+
+    // 읽던 자리
+    let long = Flow(verses: (1...6).map { (number: $0, text: "가나다 라마바 사아자 차카타 파하") }, width: 100, metrics: m, perLine: true, measure: width)
+    let third = long.ys[long.spans[3]![0].line]
+    let a = long.anchor(top: third - 30, bottom: third + 400, metrics: m)
+    check(a == ReadAnchor(verse: 3) && long.y(of: a!) == third, "처음으로 온전히 보이는 절")
+    let inside = long.ys[long.spans[3]![1].line]
+    let b = long.anchor(top: inside - 20, bottom: inside + 20, metrics: m)
+    check(b?.verse == 3 && b!.word > 0 && long.y(of: b!) == inside, "온전한 절이 없으면 맨 위 줄의 첫 낱말")
+    let wider = Flow(verses: (1...6).map { (number: $0, text: "가나다 라마바 사아자 차카타 파하") }, width: 400, metrics: m, perLine: true, measure: width)
+    check(wider.y(of: b!) == wider.ys[wider.spans[3]![0].line], "폭이 바뀌어도 그 낱말의 줄")
+    check(long.anchor(top: 10_000, bottom: 11_000, metrics: m) == nil, "본문 아래")
+}
+
 // MARK: 권 묶음, 지어낸 본문
 do {
     let abbr = "창 출 레 민 신 수 삿 룻 삼상 삼하 왕상 왕하 대상 대하 스 느 에 욥 시 잠 전 아 사 렘 애 겔 단 호 욜 암 옵 욘 미 나 합 습 학 슥 말 마 막 눅 요 행 롬 고전 고후 갈 엡 빌 골 살전 살후 딤전 딤후 딛 몬 히 약 벧전 벧후 요일 요이 요삼 유 계"

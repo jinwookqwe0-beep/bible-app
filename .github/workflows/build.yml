@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: build
+  group: build-${{ inputs.mode }}     # 컴파일만 돌려도 도는 전체 빌드를 끊지 않는다
   cancel-in-progress: true
 
 defaults:

@@ -105,6 +105,11 @@ final class AppModel {
         get { defaults.string(forKey: "bible.lastPlace").flatMap { ChapterRef(key: $0) } ?? ChapterRef(1, 1) }
         set { defaults.set(newValue.key, forKey: "bible.lastPlace") }
     }
+    /// 마지막으로 읽던 절. 장의 맨 위에 있으면 없다.
+    var lastVerse: LastVerse? {
+        get { defaults.string(forKey: "bible.lastVerse").flatMap { LastVerse($0) } }
+        set { defaults.set(newValue?.text, forKey: "bible.lastVerse") }
+    }
     var readMode: ReadMode {
         get { defaults.string(forKey: "bible.readMode").flatMap(ReadMode.init) ?? .free }
         set { defaults.set(newValue.rawValue, forKey: "bible.readMode") }

@@ -30,13 +30,18 @@ struct Flow {
     var tails: [Int: Tail] = [:]
     var order: [Int] = []
     var lineCount = 1
+    var ys: [Double] = [0]       // 줄마다 밑줄선의 y (첫 줄이 0)
 
     init(verses: [(number: Int, text: String)], width: Double, metrics m: ReadMetrics,
-         marks: [Int: Set<MarkKind>] = [:], tight: Set<Int> = [], measure: (String, PieceKind) -> Double) {
+         marks: [Int: Set<MarkKind>] = [:], tight: Set<Int> = [], perLine: Bool = false,
+         measure: (String, PieceKind) -> Double) {
         let space = measure(" ", .body)
-        var x = 0.0, line = 0
-        func newLine() { x = 0; line += 1 }
+        var x = 0.0, line = 0, extra = 0.0, ys = [0.0]
+        // 줄 번호 × 줄 높이에 쌓인 틈을 더한다(이어서일 때는 틈이 없어 앞 판과 같다)
+        func newLine(gap: Double = 0) { x = 0; line += 1; extra += gap; ys.append(Double(line) * m.lineHeight + extra) }
         for (n, raw) in verses {
+            // 절마다 새 줄: 줄 높이의 0.32배만큼 더 내려간다. tight("상동")은 새 줄만 쓰고 벌리지 않는다.
+            if perLine && x > 0 { newLine(gap: tight.contains(n) ? 0 : m.lineHeight * 0.32) }
             order.append(n)
             var words = raw.split(separator: " ").map(String.init)
             // 한 줄보다 긴 낱말(큰 글자)만 글자 단위로 끊는다
@@ -83,6 +88,7 @@ struct Flow {
             }
         }
         lineCount = line + 1
+        self.ys = ys
     }
 
     /// 바로 다음 절도 같은 묶음(칠·고름)이고 같은 줄에서 이어지면 사이를 메운다
@@ -102,14 +108,21 @@ struct Flow {
     func hit(x: Double, y: Double, metrics m: ReadMetrics) -> Hit? {
         for n in order {
             guard let t = tails[n] else { continue }
-            let cy = Double(t.line) * m.lineHeight - 6
+            let cy = ys[t.line] - 6
             let half = t.marks.count > 1 ? 15.0 : 22.0
             for (i, k) in t.marks.enumerated() where abs(x - (t.x + (9 + 30 * Double(i)) * m.zoom)) <= half && abs(y - cy) <= 17 {
                 return .mark(n, k)
             }
         }
-        // 줄마다 (밑줄선 - 줄 높이의 7할)부터 한 줄 높이: 줄 사이에 안 눌리는 틈이 없다
-        let line = Int(((y + m.lineHeight * 0.7) / m.lineHeight).rounded(.down))
+        // 줄마다 (밑줄선 - 줄 높이의 7할)부터 한 줄 높이: 줄 사이에 안 눌리는 틈이 없다.
+        // 절 사이를 벌린 곳은 가까운 줄이 받는다.
+        let above = m.lineHeight * 0.7, below = m.lineHeight - above
+        guard y >= -above, y < (ys.last ?? 0) + below else { return nil }
+        var line = 0, nearest = Double.infinity
+        for (i, base) in ys.enumerated() {
+            let d = max(0, max(base - above - y, y - (base + below)))
+            if d <= nearest { line = i; nearest = d }
+        }
         var best: (distance: Double, verse: Int)?
         for n in order {
             for s in spans[n] ?? [] where s.line == line {
@@ -119,6 +132,28 @@ struct Flow {
         }
         guard let best, best.distance <= 12 else { return nil }
         return .verse(best.verse)
+    }
+}
+
+extension Flow {
+    /// 화면에 보이는 곳(배치 좌표 top~bottom)에서 읽던 자리.
+    /// 위에서 처음으로 온전히 보이는 절, 없으면(긴 절, 큰 글자) 맨 위 줄의 절과 그 줄 첫 낱말.
+    func anchor(top: Double, bottom: Double, metrics m: ReadMetrics) -> ReadAnchor? {
+        let above = m.lineHeight * 0.7, below = m.lineHeight - above
+        for n in order {
+            guard let first = spans[n]?.first, let last = spans[n]?.last else { continue }
+            if ys[first.line] - above >= top && ys[last.line] + below <= bottom { return ReadAnchor(verse: n) }
+        }
+        guard let w = words.first(where: { ys[$0.line] + below > top }) else { return nil }
+        let index = words.filter { $0.verse == w.verse }.firstIndex { $0 == w } ?? 0
+        return ReadAnchor(verse: w.verse, word: index)
+    }
+
+    /// 그 자리가 놓인 줄의 밑줄선 y
+    func y(of a: ReadAnchor) -> Double? {
+        let own = words.filter { $0.verse == a.verse }
+        if own.isEmpty { return spans[a.verse]?.first.map { ys[$0.line] } }
+        return ys[own[min(a.word, own.count - 1)].line]
     }
 }
 
