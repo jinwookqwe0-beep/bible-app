@@ -73,6 +73,7 @@ final class EndView: UIView {
         let button = PillButton(title: title, before: before, after: after, color: foreground,
                                 iconColor: iconColor ?? foreground, zoom: zoom)
         button.backgroundColor = background
+        button.tight = background == Theme.fill
         button.addAction(UIAction { _ in action() }, for: .touchUpInside)
         return button
     }
@@ -149,6 +150,7 @@ class PillButton: PressButton {
     private var before: UIImageView?, after: UIImageView?
     private var icons: [(UIImageView, Icon)] = []
     private var iconColor = Theme.ink
+    var tight = false      // 채운 "N장으로" 단추(시안 end_done)는 글과 화살표가 조금 가깝다
 
     convenience init(title: String, before: Icon?, after: Icon?, color: UIColor, iconColor: UIColor, zoom: CGFloat) {
         self.init(frame: .zero)
@@ -181,11 +183,12 @@ class PillButton: PressButton {
         super.layoutSubviews()
         layer.cornerRadius = bounds.height / 2
         let n = min(label.intrinsicContentSize.width, bounds.width - 32)
-        // 화살표가 있는 쪽만큼 글을 비킨다(시안: ±7, 화살표는 글 끝에서 7)
-        let shift: CGFloat = before != nil ? 7 : after != nil ? -7 : 0
+        // 화살표가 있는 쪽만큼 글을 비킨다(시안 end_free: 글 ±7, 화살표 가운데는 글 끝에서 14. end_done: -8과 11.5)
+        let shift: CGFloat = before != nil ? 7 : after != nil ? (tight ? -8 : -7) : 0
+        let gap: CGFloat = tight ? 11.5 : 14
         label.frame = CGRect(x: bounds.midX - n / 2 + shift, y: 0, width: n, height: bounds.height)
-        before?.frame = CGRect(x: label.frame.minX - 13, y: bounds.midY - 5.5, width: 12, height: 12)
-        after?.frame = CGRect(x: label.frame.maxX + 2, y: bounds.midY - 5.5, width: 12, height: 12)
+        before?.frame = CGRect(x: label.frame.minX - gap - 6, y: bounds.midY - 5.5, width: 12, height: 12)
+        after?.frame = CGRect(x: label.frame.maxX + gap - 6, y: bounds.midY - 5.5, width: 12, height: 12)
     }
 }
 

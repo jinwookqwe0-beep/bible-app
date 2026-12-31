@@ -68,6 +68,8 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
     private var paintedWork: DispatchWorkItem?
     // 한 줄과 본문 보기
     private var lineRef: Ref?
+    private var ticket = 0                // 옆 장 배치 요청 번호
+    private(set) var aheadMain = 0.0      // 밖에서 만든 옆 장을 담는 데 화면 스레드가 쓴 가장 긴 ms(시연에서 적는다)
     private var halfReturn: CGFloat?      // 본문 보기 전의 스크롤 자리
     private var wasFloating = false
     // 읽던 자리
@@ -229,7 +231,9 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
         finishTurn()
         pages.forEach { $0.forget() }
         hide.reset()
+        closeLine()
         clearSelection()
+        updateChrome()
         rebuild()
     }
 
@@ -262,17 +266,43 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
     }
 
     /// 앞·뒤 장을 미리 담는다. again이면 이미 담은 것도 다시(기록·글자가 바뀜).
-    private func loadNeighbors(again: Bool = false) {
+    /// 배치가 새로 필요하면 화면 스레드 밖에서 만든 뒤 담는다. now면(손가락이 먼저 옴) 그 자리에서.
+    private func loadNeighbors(again: Bool = false, now: Bool = false) {
         guard model.scripture != nil else { return }
         for (i, step) in [(0, -1), (2, 1)] {
             if let c = Canon.neighbor(chapter, step) {
-                if again || pages[i].chapter != c { load(pages[i], c) }
+                if again || pages[i].chapter != c || (now && pages[i].awaiting != nil) {
+                    if now { load(pages[i], c) } else { ahead(pages[i], c) }
+                }
             } else {
                 pages[i].forget()
                 pages[i].isHidden = true
             }
         }
     }
+
+    private func ahead(_ chapterView: ChapterView, _ c: ChapterRef) {
+        guard let content = model.scripture?.chapter(c),
+              let job = chapterView.page.layoutJob(c, content, marks: verseMarks(book: c.book, chapter: c.chapter, records: store?.records ?? Records()),
+                                                   width: view.bounds.width, safeTop: view.safeAreaInsets.top, typeset: typeset)
+        else { return load(chapterView, c) }
+        ticket += 1
+        let mine = ticket
+        chapterView.awaiting = mine           // 담기 전까지 chapter는 그대로라 손가락이 먼저 오면 그 자리에서 만든다
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak chapterView] in
+            let made = job()
+            DispatchQueue.main.async {
+                guard let self, let chapterView, chapterView.awaiting == mine else { return }
+                let start = CACurrentMediaTime()
+                chapterView.page.prepared = made
+                self.load(chapterView, c)
+                self.aheadMain = max(self.aheadMain, (CACurrentMediaTime() - start) * 1000)
+            }
+        }
+    }
+
+    /// 다음 장을 담아 둔 칸(시연에서 본다)
+    var following: ChapterView { pages[2] }
 
     /// 본문이 있으면 장을, 없거나 잘못됐으면 그 화면을. 기록에서 칠과 표시를 읽어 다시 배치하고 그린다.
     func rebuild() {
@@ -373,7 +403,7 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
             stopTracking()
         }
         dragBase = offset
-        loadNeighbors()
+        loadNeighbors(now: true)
         closeLine()
     }
 
@@ -519,7 +549,7 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
         finishTurn()
         let step = target > chapter ? 1 : -1
         let slot = pages[step > 0 ? 2 : 0]
-        if slot.chapter != target { load(slot, target) }
+        if slot.chapter != target || slot.awaiting != nil { load(slot, target) }
         turn(step)
     }
 

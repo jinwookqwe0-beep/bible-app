@@ -5,7 +5,8 @@ private final class MemoTextView: UITextView {
     override func caretRect(for position: UITextPosition) -> CGRect {
         var r = super.caretRect(for: position)
         let z = Theme.scale, height = 22 * z
-        r.origin.y = r.maxY - UIFont.systemFont(ofSize: 17 * z).lineHeight / 2 - height / 2
+        // 줄 위에서 잰다: 문단 끝 줄은 아래에 문단 사이가 붙을 수 있다
+        r.origin.y = r.minY + min(r.height, 28 * z) - UIFont.systemFont(ofSize: 17 * z).lineHeight / 2 - height / 2
         r.size.height = height
         return r
     }
@@ -288,6 +289,11 @@ final class MemoOverlay: UIView {
         let z = Theme.scale, safe = safeAreaInsets.top
         bodyButton.setTitle(on ? "넓게 쓰기" : "본문 보기", for: .normal)
         accessibilityViewIsModal = !on
+        // 본문 위에 뜬 창의 위쪽 그림자(시안 memo_half: -2, 30, .16)
+        sheet.layer.shadowColor = Theme.shadow.resolvedColor(with: traitCollection).cgColor
+        sheet.layer.shadowOffset = CGSize(width: 0, height: -2)
+        sheet.layer.shadowRadius = 15
+        sheet.layer.shadowOpacity = on ? (traitCollection.userInterfaceStyle == .dark ? 0.42 : 0.16) : 0
         onHalf?(on)
         if on {
             let y = min(300, keyboardLayoutGuide.layoutFrame.minY - 78 - 28 * z * 3)

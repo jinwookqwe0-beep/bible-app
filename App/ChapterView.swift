@@ -11,6 +11,7 @@ final class ChapterView: UIView, UIScrollViewDelegate {
     var onFingerScroll: ((ChapterView, CGFloat, CGFloat) -> Void)?
     var onStopped: ((ChapterView) -> Void)?
     private var lastY: CGFloat = 0
+    var awaiting: Int?                           // 화면 스레드 밖의 배치를 기다리는 번호
     /// 본문 보기와 한 줄 칸에서 끝의 절도 올릴 수 있게 아래를 잠시 늘린 만큼
     var spare: CGFloat = 0 { didSet { scroll.contentInset.bottom = spare } }
 
@@ -48,6 +49,7 @@ final class ChapterView: UIView, UIScrollViewDelegate {
             spare = 0
         }
         chapter = next
+        awaiting = nil
         frame.size = size
         scroll.frame = bounds
         page.show(next, content)
@@ -81,6 +83,7 @@ final class ChapterView: UIView, UIScrollViewDelegate {
 
     func forget() {
         chapter = nil
+        awaiting = nil
         end.hold = false
         spare = 0
     }

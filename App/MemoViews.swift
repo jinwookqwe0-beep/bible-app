@@ -99,7 +99,8 @@ final class MemoReadView: UIView {
 
 /// 목록의 한 줄: 메모 두 줄, 아래에 자리와 날짜
 private final class MemoRow: UIControl {
-    private let text = UILabel(), place = UILabel(), date = UILabel(), line = UIView()
+    private let text = UILabel(), place = UILabel(), date = UILabel()
+    let line = UIView()                  // 마지막 줄에는 금이 없다(시안 many)
 
     init(memo: String, place where_: String, date day: String) {
         super.init(frame: .zero)
@@ -162,6 +163,7 @@ final class MemoListView: UIView {
         for (i, item) in items.enumerated() {
             let row = MemoRow(memo: item.memo, place: item.place, date: item.date)
             row.addAction(UIAction { [weak self] _ in self?.onPick?(i) }, for: .touchUpInside)
+            row.line.isHidden = i == items.count - 1
             rows.append(row)
             scroll.addSubview(row)
         }

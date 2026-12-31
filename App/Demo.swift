@@ -76,6 +76,7 @@ final class Demo {
     private func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
 
     private func check(_ ok: Bool, _ name: String) { if !ok { failures.append(name) } }
+    private var notes: [String] = []        // 결과 파일에 덧붙이는 잰 값
 
     private func finish() {
         let size = root.view.window?.bounds.size ?? UIScreen.main.bounds.size
@@ -83,6 +84,7 @@ final class Demo {
             + "\n화면 \(Int(size.width))x\(Int(size.height))\n"
             + String(format: "본문 읽기 %.2f초, 띠 최대 %d, 지금 장 배치 %.1fms\n", model.loadSeconds,
                      reader.isViewLoaded ? reader.page.maxStrips : 0, reader.isViewLoaded ? reader.page.layoutMillis : 0)
+            + notes.map { $0 + "\n" }.joined()
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         try? text.write(to: folder.appendingPathComponent("result-\(Launch.value("-out") ?? scene).txt"),
                         atomically: true, encoding: .utf8)
@@ -155,6 +157,7 @@ final class Demo {
         case "missing-bad": await missingBad()
         case "install-good": await installGood()
         case "psalm-top": await open(19, 119)
+        case "psalm-ahead": await psalmAhead()
         case "psalm-mid": await open(19, 119); await scrollTo(verse: 88, screenY: 200); await tabsKeepPlace()
         case "psalm-end": await psalmSweep()
         case "psalm-seam": await seam()
@@ -318,6 +321,16 @@ final class Demo {
     }
 
     /// 처음부터 끝까지 훑으며 띠가 다섯을 넘지 않는지 센다
+    /// 118편을 열면 옆 장 119편을 화면 스레드 밖에서 만든다
+    private func psalmAhead() async {
+        await open(19, 118)
+        await wait(1.5)
+        let next = reader.following
+        check(next.chapter == ChapterRef(19, 119) && next.page.offMain, "옆 장 119편을 밖에서 만들지 않음")
+        notes.append(String(format: "옆 장 119편 배치 %.1fms(화면 스레드 밖), 담을 때 화면 스레드 %.1fms",
+                            next.page.layoutMillis, reader.aheadMain))
+    }
+
     private func psalmSweep() async {
         await open(19, 119)
         let end = reader.scroll.contentSize.height - reader.scroll.bounds.height
@@ -513,6 +526,15 @@ final class Demo {
             check(abs(y - 134) < 2, "고른 첫 줄이 y\(Int(y))")
         }
         checkKeyboard()
+        // 문단 사이 12가 첫 문단 끝의 커서를 내리지 않는다
+        let box = reader.memo.textView
+        let firstEnd = (box.text as NSString).range(of: "\n").location
+        if firstEnd != NSNotFound, let end = box.position(from: box.beginningOfDocument, offset: firstEnd) {
+            let a = box.caretRect(for: box.beginningOfDocument).minY, b = box.caretRect(for: end).minY
+            check(abs(a - b) < 1, "문단 끝 커서가 \(Int(b - a)) 내려감")
+        } else {
+            check(false, "메모가 두 문단이 아님")
+        }
         press(reader.memo.bodyButton)
         await wait(1.2)
         check(!reader.memo.isHalf && abs(reader.scroll.contentOffset.y - before) < 1, "넓게 쓰기로 안 돌아옴")
@@ -842,8 +864,9 @@ final class Demo {
         do { try model.write { try $0.setRead(ChapterRef(8, 1), true) } } catch { check(false, "읽음 저장 실패") }
         checkKept()
         model.fontSize = 21
+        await open(19, 119)          // 칠한 띠와 말풍선이 떠 있으면 작은 머리라 "가"를 못 누른다
+        check(!reader.paintedOpen && reader.bubble.isHidden && !reader.head.compact, "장을 열어도 뜬 것이 남음")
         await chooseDark()
-        await open(19, 119)
         reader.fingerScroll(by: 1500)
         await wait(0.5)
         check(model.lastVerse?.verse(in: ChapterRef(19, 119)) != nil, "읽던 절이 안 남음")
@@ -967,9 +990,9 @@ final class Demo {
         await scrollTo(verse: 9, screenY: 300)
         await openMemo()
         await waitForKeyboard()
-        // 9·10절은 세 줄이 넘는다. 카드 = 세 줄 + 위아래 14
+        // 9·10절은 세 줄이 넘는다. 카드 = 세 줄 + 위아래 14 + "모두 보기"
         let card = reader.memo.card.bounds.height
-        check(abs(card - (28 + 87 * Theme.scale)) < 10, "성경 글 카드가 세 줄이 아님(높이 \(Int(card)))")
+        check(abs(card - (28 + 87 * Theme.scale + 30)) < 10, "성경 글 카드가 세 줄이 아님(높이 \(Int(card)))")     // 30은 "모두 보기" 줄
         reader.memo.textView.insertText("멀리서 온 아이에게 먼저 건넨 물 한 바가지. 기다린 시간이 길수록 목마름이 깊어진다는 말을 오래 생각했다. 나누어 마신 물이 마을을 바꾸었다.")
         await wait(1)
         checkKeyboard()

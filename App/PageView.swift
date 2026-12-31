@@ -56,12 +56,21 @@ final class PageView: UIView {
     private var builtKey: Key?
 
     /// 배치를 다시 만들어야 하는지 가르는 것. 같으면 다시 그리기만 한다.
-    private struct Key: Equatable {
+    fileprivate struct Key: Equatable {
         let chapter: ChapterRef, width: CGFloat, safeTop: CGFloat, typeset: Typeset
         let marks: [Int: Set<MarkKind>], texts: [String], title: String?
     }
 
-    static let side: CGFloat = 26
+    nonisolated static let side: CGFloat = 26
+
+    /// 화면 스레드 밖에서 만든 배치. 다음 rebuild의 조건이 같으면 이것을 쓴다.
+    struct Prepared {
+        fileprivate let key: Key
+        fileprivate let flow: Flow
+        fileprivate let millis: Double
+    }
+    var prepared: Prepared?
+    private(set) var offMain = false           // 지금 배치를 화면 스레드 밖에서 만들었는지(시연에서 본다)
     private var zoom: CGFloat { CGFloat(metrics.zoom) }
     private var bodyFont: UIFont { TextStyle.body.font(zoom) }
     private var numberFont: UIFont { TextStyle.num.font(zoom) }
@@ -80,13 +89,39 @@ final class PageView: UIView {
         title = content.title.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    /// 배치를 다시 만든다(폭, 글자 크기, 표시가 바뀔 때). 고른 절은 쓰지 않는다.
-    func makeFlow(width: CGFloat) -> Flow {
-        let body = bodyFont, number = numberFont
+    nonisolated private static func metrics(_ t: Typeset) -> ReadMetrics {
+        ReadMetrics(lineHeight: t.line * t.zoom, gap: 8, numGap: 3.5, zoom: t.zoom)
+    }
+
+    /// 낱말 폭 재기와 배치 만들기. 아무 스레드에서나 부른다.
+    nonisolated private static func layout(_ verses: [Verse], width: CGFloat, metrics: ReadMetrics,
+                                           marks: [Int: Set<MarkKind>], perLine: Bool, body: UIFont, number: UIFont) -> Flow {
         let tight = Set(verses.filter { if case .grouped = $0.kind { return true }; return false }.map(\.number))
-        return Flow(verses: verses.map { ($0.number, $0.text) }, width: Double(width - 2 * Self.side), metrics: metrics,
-                    marks: marks, tight: tight, perLine: typeset.perLine) { s, kind in
-            Double((s as NSString).size(withAttributes: [.font: kind == .body ? body : number]).width)
+        // 같은 낱말과 절 번호를 여러 번 재지 않는다(시편 119편)
+        var words: [String: Double] = [:], numbers: [String: Double] = [:]
+        return Flow(verses: verses.map { ($0.number, $0.text) }, width: Double(width - 2 * side), metrics: metrics,
+                    marks: marks, tight: tight, perLine: perLine) { s, kind in
+            if let known = kind == .body ? words[s] : numbers[s] { return known }
+            let w = Double((s as NSString).size(withAttributes: [.font: kind == .body ? body : number]).width)
+            if kind == .body { words[s] = w } else { numbers[s] = w }
+            return w
+        }
+    }
+
+    /// 배치를 새로 만들어야 하면 그 일을 돌려준다(그대로면 nil). 돌려받은 일은 아무 스레드에서나 돌리고 prepared에 넣는다.
+    func layoutJob(_ chapter: ChapterRef, _ content: Chapter, marks: [Int: Set<MarkKind>], width: CGFloat,
+                   safeTop: CGFloat, typeset next: Typeset) -> (@Sendable () -> Prepared)? {
+        let title = content.title.flatMap { $0.isEmpty ? nil : $0 }
+        let key = Key(chapter: chapter, width: width, safeTop: safeTop, typeset: next,
+                      marks: marks, texts: content.verses.map(\.text), title: title)
+        guard key != builtKey else { return nil }
+        let zoom = CGFloat(next.zoom), body = TextStyle.body.font(zoom), number = TextStyle.num.font(zoom)
+        let verses = content.verses
+        return {
+            let start = CACurrentMediaTime()
+            let flow = PageView.layout(verses, width: width, metrics: PageView.metrics(next), marks: marks,
+                                       perLine: next.perLine, body: body, number: number)
+            return Prepared(key: key, flow: flow, millis: (CACurrentMediaTime() - start) * 1000)
         }
     }
 
@@ -108,8 +143,7 @@ final class PageView: UIView {
     func rebuild(width: CGFloat, safeTop: CGFloat, typeset next: Typeset) {
         top = safeTop - 62
         typeset = next
-        let z = next.zoom
-        metrics = ReadMetrics(lineHeight: next.line * z, gap: 8, numGap: 3.5, zoom: z)
+        metrics = Self.metrics(next)
         let key = Key(chapter: chapter, width: width, safeTop: safeTop, typeset: next,
                       marks: marks, texts: verses.map(\.text), title: title)
         if key != builtKey {
@@ -119,13 +153,23 @@ final class PageView: UIView {
                 ($0 as NSString).boundingRect(with: CGSize(width: width - 2 * Self.side, height: .greatestFiniteMagnitude),
                                               options: .usesLineFragmentOrigin, attributes: titleAttributes, context: nil).height.rounded(.up)
             } ?? 0
-            let f = makeFlow(width: width)
+            let f: Flow
+            if let made = prepared, made.key == key {
+                f = made.flow
+                layoutMillis = made.millis
+                offMain = true
+            } else {
+                f = Self.layout(verses, width: width, metrics: metrics, marks: marks, perLine: next.perLine,
+                                body: bodyFont, number: numberFont)
+                layoutMillis = (CACurrentMediaTime() - start) * 1000
+                offMain = false
+            }
             flow = f
-            layoutMillis = (CACurrentMediaTime() - start) * 1000
             // 마지막 절이 절 메뉴 위로 올라오고, 장 끝 단추와 저작권 줄이 막대 위에 놓일 만큼 아래를 비운다(시안 자유 장 끝: 874-490)
             let room: CGFloat = Theme.scale >= 1.3 ? 460 : 384
             frame = CGRect(x: 0, y: 0, width: width, height: (baseline(f.lineCount - 1) + room).rounded(.up))
         }
+        prepared = nil
         // 있는 띠는 버리지 않고 다시 그린다. 새로 만들면 빈 화면에서 옅게 떠올라 깜빡인다.
         tile(visible)
         strips.values.forEach { $0.setNeedsDisplay() }

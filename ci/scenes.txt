@@ -67,6 +67,7 @@
 3 shot  psalm-mid      -                       psalm-mid
 3 shot  psalm-end      -                       psalm-end
 3 shot  psalm-seam     -                       psalm-seam
+3 shot  psalm-ahead    -                       psalm-ahead
 3 shot  psalm-seam-dark -                      psalm-seam  -theme dark
 3 shot  long-verse     08-긴절                 long-verse
 3 shot  title          -                       title

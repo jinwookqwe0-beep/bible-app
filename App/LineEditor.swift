@@ -16,7 +16,7 @@ final class LineEditor: UIView, UITextFieldDelegate {
         isHidden = true
         under.backgroundColor = Theme.bg        // 칸 아래부터 자판까지 막는다
         ShadowView.lift(panel, radius: 24, color: Theme.float, dy: 8, blur: 28, strength: 0.18, near: 0.08)
-        pill.backgroundColor = Theme.pale
+        pill.backgroundColor = Theme.button      // 시안: 밝게 panel, 어둡게 pale
         pill.layer.cornerRadius = 22
         field.textColor = Theme.ink
         field.tintColor = Theme.accent
