@@ -1,9 +1,10 @@
 import UIKit
 
-private func paragraph(_ lineHeight: CGFloat, font: UIFont, color: UIColor) -> [NSAttributedString.Key: Any] {
+private func paragraph(_ lineHeight: CGFloat, font: UIFont, color: UIColor, gap: CGFloat = 0) -> [NSAttributedString.Key: Any] {
     let p = NSMutableParagraphStyle()
     p.minimumLineHeight = lineHeight
     p.maximumLineHeight = lineHeight
+    p.paragraphSpacing = gap
     p.lineBreakStrategy = .hangulWordPriority
     return [.font: font, .foregroundColor: color, .paragraphStyle: p, .baselineOffset: (lineHeight - font.lineHeight) / 2]
 }
@@ -14,6 +15,8 @@ final class MemoReadView: UIView {
     let editButton: LongButton
     let trashButton = RoundButton(.trash, label: "지우기", radius: 22, iconSize: 20)
     private let title = UILabel(), quote = UILabel(), text = UILabel(), date = UILabel()
+    private let moreButton = UIButton(type: .system)     // 성경 글 "접기" / "모두 보기"
+    private var folded = false                            // 처음에는 펼친 모양
     private let card = UIView()
     private let scroll = UIScrollView()
 
@@ -38,15 +41,27 @@ final class MemoReadView: UIView {
         quote.numberOfLines = 0
         quote.attributedText = NSAttributedString(string: verse, attributes: paragraph(29 * z, font: Theme.maru(17 * z), color: Theme.ink))
         text.numberOfLines = 0
-        text.attributedText = NSAttributedString(string: memo, attributes: paragraph(28 * z, font: TextStyle.write.font(z), color: Theme.ink))
+        text.attributedText = NSAttributedString(string: memo, attributes: paragraph(28 * z, font: TextStyle.write.font(z), color: Theme.ink, gap: 12 * z))
         date.text = day
         date.font = TextStyle.small.font(z)
         date.textColor = Theme.sub
         card.addSubview(quote)
+        moreButton.titleLabel?.font = TextStyle.smallStrong.font(min(z, 1.35))
+        moreButton.tintColor = Theme.accent
+        moreButton.contentHorizontalAlignment = .leading
+        moreButton.addAction(UIAction { [weak self] _ in self?.toggleQuote() }, for: .touchUpInside)
+        card.addSubview(moreButton)
         for v in [card, text, date] as [UIView] { scroll.addSubview(v) }
         for v in [title, openButton, closeButton, scroll, editButton, trashButton] as [UIView] { addSubview(v) }
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    private func toggleQuote() {
+        folded.toggle()
+        scroll.contentOffset = .zero
+        setNeedsLayout()
+        Motion.brisk.run { self.layoutIfNeeded() }
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -62,13 +77,22 @@ final class MemoReadView: UIView {
         trashButton.center = CGPoint(x: w - 42, y: editButton.center.y)
         scroll.frame = CGRect(x: 0, y: 70, width: w, height: max(0, editButton.frame.minY - 12 - 70))
         let wide = w - 40
-        let q = quote.sizeThatFits(CGSize(width: wide - 36, height: .greatestFiniteMagnitude)).height
-        card.frame = CGRect(x: 20, y: 0, width: wide, height: q + 28)
+        let z = Theme.scale, three = (29 * z * 3).rounded(.up)
+        quote.numberOfLines = 0
+        let full = quote.sizeThatFits(CGSize(width: wide - 36, height: .greatestFiniteMagnitude)).height
+        let more = full > three + 1
+        quote.numberOfLines = folded ? 3 : 0
+        quote.lineBreakMode = .byTruncatingTail
+        let q = folded && more ? three : full
+        moreButton.isHidden = !more
+        moreButton.setTitle(folded ? "모두 보기" : "접기", for: .normal)
+        card.frame = CGRect(x: 20, y: 0, width: wide, height: q + 28 + (more ? 30 : 0))
         quote.frame = CGRect(x: 18, y: 14, width: wide - 36, height: q)
+        moreButton.frame = CGRect(x: 18, y: 14 + q - 7, width: 90, height: 44)
         let t = text.sizeThatFits(CGSize(width: w - 52, height: .greatestFiniteMagnitude)).height
         text.frame = CGRect(x: 26, y: card.frame.maxY + 18, width: w - 52, height: t)
         let d = date.sizeThatFits(CGSize(width: w - 52, height: .greatestFiniteMagnitude)).height
-        date.frame = CGRect(x: 26, y: text.frame.maxY + 10, width: w - 52, height: d)
+        date.frame = CGRect(x: 26, y: text.frame.maxY + 34 * z - d / 2, width: w - 52, height: d)   // 시안: 끝 줄 가운데에서 48 아래
         scroll.contentSize = CGSize(width: w, height: date.frame.maxY + 16)
     }
 }
@@ -104,12 +128,14 @@ private final class MemoRow: UIControl {
     func arrange(width: CGFloat) -> CGFloat {
         let t = text.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
         text.frame = CGRect(x: 0, y: 10, width: width, height: t)
+        // 시안: 자리와 날짜의 가운데는 끝 줄 가운데에서 26 아래, 금은 거기서 22 아래
+        let z = Theme.scale, middle = text.frame.maxY + 13.5 * z
         let d = date.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        date.frame = CGRect(x: width - d.width, y: text.frame.maxY + 4, width: d.width, height: d.height)
+        date.frame = CGRect(x: width - d.width, y: middle - d.height / 2, width: d.width, height: d.height)
         let p = place.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        place.frame = CGRect(x: 0, y: date.frame.minY, width: min(p.width, width - d.width - 8), height: max(p.height, d.height))
-        let height = place.frame.maxY + 12
-        line.frame = CGRect(x: 0, y: height - 1, width: width, height: 1)
+        place.frame = CGRect(x: 0, y: middle - p.height / 2, width: min(p.width, width - d.width - 8), height: p.height)
+        let height = middle + 22 * z
+        line.frame = CGRect(x: 0, y: height - 0.5, width: width, height: 1)
         return height
     }
 }
@@ -152,7 +178,7 @@ final class MemoListView: UIView {
         closeButton.center = CGPoint(x: w - 38, y: 44)
         let high = 50 * max(1, min(Theme.scale, 1.3) * 0.9)
         newButton.frame = CGRect(x: 20, y: h - 34 - high, width: w - 40, height: high)
-        scroll.frame = CGRect(x: 0, y: 72, width: w, height: max(0, newButton.frame.minY - 8 - 72))
+        scroll.frame = CGRect(x: 0, y: 78, width: w, height: max(0, newButton.frame.minY - 8 - 78))
         var y: CGFloat = 0
         for case let row as MemoRow in rows {
             let height = row.arrange(width: w - 40)

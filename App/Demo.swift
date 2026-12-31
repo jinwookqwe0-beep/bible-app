@@ -492,7 +492,7 @@ final class Demo {
 
     // MARK: 메모 창
 
-    private let memoText = "룻은 아무 약속도 받지 못했는데 따라나선다. 어디로 가는지보다 누구와 가는지를 먼저 정한 사람."
+    private let memoText = "룻은 아무 약속도 받지 못했는데 따라나선다.\n어디로 가는지보다 누구와 가는지를 먼저 정한 사람. 나는 늘 갈 곳부터 따졌다."
 
     private func writeMemo(screenY: CGFloat) async {
         await scrollTo(verse: 9, screenY: screenY)

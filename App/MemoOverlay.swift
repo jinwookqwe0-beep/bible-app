@@ -111,10 +111,11 @@ final class MemoOverlay: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    private static func paragraph(_ lineHeight: CGFloat, _ mode: NSLineBreakMode) -> NSParagraphStyle {
+    private static func paragraph(_ lineHeight: CGFloat, _ mode: NSLineBreakMode, gap: CGFloat = 0) -> NSParagraphStyle {
         let p = NSMutableParagraphStyle()
         p.minimumLineHeight = lineHeight
         p.maximumLineHeight = lineHeight
+        p.paragraphSpacing = gap
         p.lineBreakMode = mode
         p.lineBreakStrategy = .hangulWordPriority
         return p
@@ -140,7 +141,7 @@ final class MemoOverlay: UIView {
         quote.lineBreakMode = .byTruncatingTail    // 문단 모양에 넣으면 한 줄로 잘린다
         let writing: [NSAttributedString.Key: Any] = [
             .font: writingFont, .foregroundColor: Theme.ink,
-            .paragraphStyle: Self.paragraph(28 * z, .byWordWrapping),
+            .paragraphStyle: Self.paragraph(28 * z, .byWordWrapping, gap: 12 * z),
         ]
         textView.attributedText = NSAttributedString(string: memo, attributes: writing)
         textView.typingAttributes = writing
