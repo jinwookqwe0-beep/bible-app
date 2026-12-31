@@ -115,12 +115,16 @@ final class RootController: UIViewController {
         let plan: UIView = screens[Tab.plan.rawValue].view, reading: UIView = screens[Tab.bible.rawValue].view
         let width = view.bounds.width
         currentTab = .plan
-        bar.select(.plan, animated: true)
-        setBarHidden(false)
+        // 시안 shove: 숨어 있던 막대는 아래에서 올라오지 않고 통독 화면과 함께 옆에서 들어온다
+        let carried = barHidden
+        bar.select(.plan, animated: !carried)
+        UIView.performWithoutAnimation { setBarHidden(false) }
+        if carried { bar.transform = CGAffineTransform(translationX: -width, y: 0) }
         plan.transform = CGAffineTransform(translationX: -width, y: 0)
         plan.isHidden = false
         Motion.calm.run(fromCurrent: false, {
             plan.transform = .identity
+            self.bar.transform = .identity
             reading.transform = CGAffineTransform(translationX: width, y: 0)
         }, done: { _ in
             plan.transform = .identity

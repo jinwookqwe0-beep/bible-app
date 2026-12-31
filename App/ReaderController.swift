@@ -69,6 +69,7 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
     // 한 줄과 본문 보기
     private var lineRef: Ref?
     private var ticket = 0                // 옆 장 배치 요청 번호
+    private(set) var turnMain = 0.0       // 넘기며 화면 스레드에서 장을 바꾼 가장 긴 ms(시연에서 적는다)
     private(set) var aheadMain = 0.0      // 밖에서 만든 옆 장을 담는 데 화면 스레드가 쓴 가장 긴 ms(시연에서 적는다)
     private var halfReturn: CGFloat?      // 본문 보기 전의 스크롤 자리
     private var wasFloating = false
@@ -452,7 +453,9 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
             }
             return settled()
         }
+        let start = CACurrentMediaTime()
         change()
+        turnMain = max(turnMain, (CACurrentMediaTime() - start) * 1000)
         slide(velocity: velocity, tracking: (from, info(target), CGFloat(step) * width))
     }
 
@@ -491,14 +494,17 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
         model.lastPlace = target
         model.lastVerse = nil
         held = nil
-        old.page.selected = []
-        old.page.redraw(fading: 0)
-        old.underline.update(old.page)
+        // 고른 절이 없으면 띠를 다시 그리지 않는다(손을 놓는 순간 멈칫한다)
+        if !old.page.selected.isEmpty {
+            old.page.selected = []
+            old.page.redraw(fading: 0)
+            old.underline.update(old.page)
+        }
         old.spare = 0
         closePainted()
         closeLine()
         hide.reset()
-        clearSelection()
+        if selection.isEmpty { hideTray() } else { clearSelection() }
         UIAccessibility.post(notification: .pageScrolled, argument: Canon.title(target))
     }
 

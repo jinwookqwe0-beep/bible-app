@@ -83,6 +83,7 @@
 3 plain plain          -                       -
 4 shot  copy           -                       copy
 4 shot  paint-undo     -                       paint-undo
+4 shot  paint-wait     -                       paint-wait
 4 shot  line-write     03-한줄쓰기             line-write
 4 shot  line-write-big -                       line-write  -scale 1.42
 4 shot  line-last      -                       line-last

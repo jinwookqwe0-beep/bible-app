@@ -144,6 +144,7 @@ final class Demo {
         case "before": await scrollTo(verse: 7, screenY: 200)      // picked와 겹쳐 볼 고르기 전 화면
         case "picked": await picked()
         case "painted": await justPainted()
+        case "paint-wait": await paintWait()
         case "repick": await repick(9)          // 칠한 절을 다시 고른 메뉴(한 줄 없음)
         case "repick-line": await repick(10)    // 한 줄 있음
         case "memo": await memo()
@@ -774,6 +775,16 @@ final class Demo {
         await wait(0.6)
         await swipe(300, velocity: 800)
         at(1, 1, "창세기 1장 앞으로 넘어감")
+        notes.append(String(format: "넘길 때 장 바꾸기 화면 스레드 %.1fms", reader.turnMain))
+    }
+
+    /// "칠했어요" 띠는 6초 뒤 스스로 내려가고 막대가 돌아온다
+    private func paintWait() async {
+        await justPainted()          // 띠가 뜨고 0.9초 뒤
+        await wait(4.3)
+        check(reader.paintedOpen && root.barHidden, "6초 전에 띠가 사라짐")
+        await wait(1.6)
+        check(!reader.paintedOpen && reader.painted.isHidden && !root.barHidden, "6초 뒤에도 띠가 남거나 막대가 안 돌아옴")
     }
 
     /// 녹화: 막대 숨기기

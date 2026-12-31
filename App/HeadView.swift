@@ -92,8 +92,8 @@ final class HeadView: UIView {
     let textButton = PressButton(type: .custom)        // "가"
     var onChapter: (() -> Void)?
     var onPlan: (() -> Void)?
-    private let bigBack = UIView(), smallBack = UIView()
-    private let bigFade = CAGradientLayer(), smallFade = CAGradientLayer()
+    private let back = UIView()
+    private let fade = CAGradientLayer()
     private let big = UIView(), small = UIView()
     private let now = HeadContent(), other = HeadContent()
     private var blend: CGFloat = 0
@@ -102,13 +102,10 @@ final class HeadView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        for (back, fade, content) in [(bigBack, bigFade, big), (smallBack, smallFade, small)] {
-            back.backgroundColor = Theme.bg
-            back.isUserInteractionEnabled = false
-            addSubview(back)
-            layer.addSublayer(fade)
-            addSubview(content)
-        }
+        back.backgroundColor = Theme.bg
+        back.isUserInteractionEnabled = false
+        back.layer.addSublayer(fade)
+        for view in [back, big, small] { addSubview(view) }
         for content in [now, other] {
             big.addSubview(content.chapter)
             big.addSubview(content.plan)
@@ -135,15 +132,13 @@ final class HeadView: UIView {
         frame = CGRect(x: 0, y: 0, width: width, height: top + 66)
         for content in [big, small] { content.frame = bounds }
         // 큰 머리: 106까지 바탕, 128까지 옅어짐. 작은 머리: 86, 108 (안전 영역 62 화면)
-        bigBack.frame = CGRect(x: 0, y: 0, width: width, height: top + 44)
-        smallBack.frame = CGRect(x: 0, y: 0, width: width, height: top + 24)
+        // 바탕은 늘 불투명하고 경계만 20 옮긴다(시안 움직임.py done). 옮겨진 동안에도 부르므로 frame 대신 bounds·center
+        back.bounds = CGRect(x: 0, y: 0, width: width, height: top + 44)
+        back.center = CGPoint(x: width / 2, y: (top + 44) / 2)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        bigFade.frame = CGRect(x: 0, y: top + 44, width: width, height: 22)
-        smallFade.frame = CGRect(x: 0, y: top + 24, width: width, height: 22)
-        for fade in [bigFade, smallFade] {
-            fade.colors = [Theme.bg, Theme.bg.withAlphaComponent(0)].map { $0.resolvedColor(with: traitCollection).cgColor }
-        }
+        fade.frame = CGRect(x: 0, y: top + 44, width: width, height: 22)
+        fade.colors = [Theme.bg, Theme.bg.withAlphaComponent(0)].map { $0.resolvedColor(with: traitCollection).cgColor }
         CATransaction.commit()
         textButton.bounds = CGRect(x: 0, y: 0, width: 36, height: 36)
         textButton.center = CGPoint(x: width - 38, y: top + 22)
@@ -185,10 +180,9 @@ final class HeadView: UIView {
     }
 
     private func apply() {
-        for view in [bigBack, big] { view.alpha = compact ? 0 : 1 }
-        for view in [smallBack, small] { view.alpha = compact ? 1 : 0 }
-        bigFade.opacity = compact ? 0 : 1
-        smallFade.opacity = compact ? 1 : 0
+        back.transform = compact ? CGAffineTransform(translationX: 0, y: -20) : .identity
+        big.alpha = compact ? 0 : 1
+        small.alpha = compact ? 1 : 0
         big.accessibilityElementsHidden = compact
         small.accessibilityElementsHidden = !compact
     }
