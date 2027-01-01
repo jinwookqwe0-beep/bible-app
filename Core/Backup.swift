@@ -22,6 +22,8 @@ extension Records {
         let memos: [String]
         let perDay: Int
         var isEmpty: Bool { reads.isEmpty && highlights.isEmpty && lines.isEmpty && memos.isEmpty }
+        /// 하루 분량만 빼고 같음
+        func sameItems(as o: Content) -> Bool { reads == o.reads && highlights == o.highlights && lines == o.lines && memos == o.memos }
     }
 
     var content: Content {
@@ -43,6 +45,22 @@ extension Records {
     func droppedLines(keeping side: Records) -> Int {
         let kept = side.content.lines
         return content.lines.filter { kept[$0.key] != $0.value }.count
+    }
+
+    /// 고르는 화면의 안내 글. 시안의 글은 합쳐서 빠지는 것이 없을 때만 참이다.
+    static func guideText(mine: Records, backup: Records) -> String {
+        let here = mine.content, there = backup.content, merged = mine.merged(with: backup)
+        let split = "같은 메모를 서로 다르게 고쳤으면 둘 다 남겨요."
+        if here.sameItems(as: there) { return "하루에 읽을 분량만 달라요.\n이 폰은 \(here.perDay)장, 백업은 \(there.perDay)장이에요." }
+        func kept(_ side: Records) -> Bool { side.dropped(keeping: merged) == Counts() && side.droppedLines(keeping: merged) == 0 }
+        if kept(mine) && kept(backup) { return "합치면 양쪽에 있는 것이 모두 남아요.\n" + split }
+        // 이 폰에 아예 없는 것. 한 줄은 글만 다른 것(더 옛 글)을 치지 않는다.
+        let gone = backup.dropped(keeping: mine) != Counts() || there.lines.keys.contains { here.lines[$0] == nil }
+        if merged.content.sameItems(as: here) && gone {
+            return "이 폰에서 나중에 지운 것은 합쳐도 돌아오지 않아요.\n되찾으려면 백업 것만 남기기를 누르세요."
+        }
+        let clash = here.lines.contains { there.lines[$0.key] != nil && there.lines[$0.key] != $0.value }
+        return "합치면 양쪽 것을 모으고, 나중에 지운 것은 빼요.\n" + (clash ? "메모가 다르면 둘 다, 한 줄이 다르면 나중 것을 남겨요." : split)
     }
 
     /// "백업에만 있는 메모 2개, 칠한 절 2곳이 빠져요". only는 "백업에만"이나 "이 폰에만".

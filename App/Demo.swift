@@ -172,6 +172,12 @@ final class Demo {
         }
         check(model.store == nil, "새 판 파일이 열림")
         if scene == "closed-count" { await wait(9) }     // 안내가 걷힌 뒤의 통독 머리
+        if scene == "closed-settings" {
+            root.openSettings()
+            await wait(1.5)
+            let values = [root.panel?.position.valueText ?? "", root.panel?.backup.valueText ?? ""]
+            check(values == ["기록을 열지 못했어요", "기록을 열지 못했어요"], "설정 값 \(values)")
+        }
         if scene == "closed-memo" {
             root.select(.memo)
             await wait(1)
@@ -844,6 +850,13 @@ final class Demo {
             await wait(0.6)
             reader.saveVerse()
             check(before != nil && model.lastVerse == before, "읽던 절이 바뀜")
+        case "home-memo":       // 화면 시험: 통독으로 읽던 본문의 메모를 열어 둔다
+            await planRecords(perDay: 1, through: ChapterRef(1, 11))
+            do { try model.write { _ = try $0.addMemo([Ref(1, 12, 1)], "옛 메모 글") } } catch { check(false, "저장 실패") }
+            root.openText(ChapterRef(1, 12), plan: true)
+            await wait(1.5)
+            guard let mark = reader.page.point(ofMark: .memo, verse: 1) else { return check(false, "메모 표시 없음") }
+            press(reader.page.convert(mark, to: nil))
         default:
             check(false, "모르는 장면")
         }
@@ -2169,7 +2182,7 @@ extension Demo {
             let bad: [(URL, String)] = [
                 (file(Data("hello".utf8)), "백업 파일이 아니에요. 다른 파일을 골라 주세요."),
                 (file(DemoText.data()), "백업 파일이 아니에요. 다른 파일을 골라 주세요."),
-                (file(Data("{\"version\":99}".utf8)), "더 새로운 앱에서 만든 백업이에요. 앱을 먼저 새 판으로 바꿔 주세요."),
+                (file(Data("{\"version\":99,\"savedAt\":0,\"records\":{}}".utf8)), "더 새로운 앱에서 만든 백업이에요. 앱을 먼저 새 판으로 바꿔 주세요."),
                 (tempFolder(), "파일을 읽지 못했어요."),
             ]
             for (url, message) in bad {
@@ -2266,7 +2279,47 @@ extension Demo {
     }
 
     /// 이 폰과 백업이 다를 때(설정에서)
+    /// 시안의 안내 글이 참이 아닌 세 경우(폰에서 지움, 백업에서 지움, 하루 분량만 다름)와 "바뀐 것이 없어요"
+    private func guideScene() async {
+        phoneRecords()
+        let url: URL, expected: String
+        do {
+            guard let store = model.store else { return check(false, "기록 없음") }
+            let mine = try store.export()
+            if scene.hasPrefix("differ-later") || scene.hasPrefix("differ-perday") {
+                let other = try Store(folder: tempFolder(), clock: { [clock] in clock.now }, calendar: store.calendar)
+                try other.importBackup(mine, backupOnly: true)
+                if scene.hasPrefix("differ-perday") {
+                    try other.setPerDay(3)
+                    expected = "하루에 읽을 분량만 달라요.\n이 폰은 1장, 백업은 3장이에요."
+                } else {
+                    try other.setMemo(other.records.memos.first { !$0.value.off }?.key ?? "", deleted: true)
+                    expected = "합치면 양쪽 것을 모으고, 나중에 지운 것은 빼요.\n같은 메모를 서로 다르게 고쳤으면 둘 다 남겨요."
+                }
+                url = file(try other.export())
+            } else {
+                url = file(mine)
+                try model.write { try $0.setMemo($0.records.memos.first { !$0.value.off }?.key ?? "", deleted: true) }
+                expected = "이 폰에서 나중에 지운 것은 합쳐도 돌아오지 않아요.\n되찾으려면 백업 것만 남기기를 누르세요."
+            }
+        } catch { return check(false, "백업 파일을 못 만듦 \(error)") }
+        guard await openBackupScreen() != nil else { return }
+        root.pickedBackup(url)
+        await wait(1.2)
+        guard let page = root.restorePage as? DifferPage else { return check(false, "견주는 화면 없음") }
+        check(page.guideText == expected, "안내 글 \(page.guideText)")
+        guard scene.hasPrefix("differ-nochange") else { return }
+        press(page.merge)
+        await wait(1.5)
+        let toast = rootToast
+        check(toast.flatMap { found(UILabel.self, in: $0)?.text } == "바뀐 것이 없어요"
+              && toast.flatMap { found(UIButton.self, in: $0) } == nil, "바뀐 것이 없다는 띠")
+    }
+
     private func differScene() async {
+        if ["differ-deleted", "differ-later", "differ-perday", "differ-nochange"].contains(where: scene.hasPrefix) {
+            return await guideScene()
+        }
         phoneRecords()
         let url = backupFile(Self.theirs)
         guard await openBackupScreen() != nil else { return }

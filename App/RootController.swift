@@ -86,14 +86,15 @@ final class RootController: UIViewController {
 
     /// 본문을 여는 길은 이것 하나: 통독 단추와 오늘 장 칸(plan), 고르기·찾기·메모의 "본문 열기"(자유).
     func openText(_ chapter: ChapterRef, verse: Int? = nil, fromTop: Bool = false, plan: Bool = false) {
-        reader.open(chapter, verse: verse, fromTop: fromTop, mode: plan ? .plan : .free)
+        guard reader.open(chapter, verse: verse, fromTop: fromTop, mode: plan ? .plan : .free) else { return }
         if !plan { model.remember(chapter) }
         select(.bible)
     }
 
     /// 메모 탭에서 "이어 쓰기" 뒤의 "본문 보기": 저장하고, 성경 탭을 그 절로 열고, 읽는 화면이 이어 쓴다.
     func continueInBody() {
-        guard let handed = memoTab.host.handOff(), let first = handed.draft.refs.first else { return }
+        // 읽는 화면에서 쓰던 메모를 먼저 닫는다. 넘겨받은 뒤에 멈추면 글을 잃는다.
+        guard reader.leaveMemo(), let handed = memoTab.host.handOff(), let first = handed.draft.refs.first else { return }
         openText(ChapterRef(first.book, first.chapter), verse: first.verse)
         reader.view.layoutIfNeeded()
         reader.memos.adopt(handed.draft, text: handed.text, range: handed.range)
@@ -161,7 +162,7 @@ final class RootController: UIViewController {
             if next == .plan { plan.goToday() }
             return
         }
-        if currentTab == .bible { leaveReader() }
+        if currentTab == .bible { leaveReader(); settleToasts() }
         if currentTab == .plan { plan.didHide() }
         if currentTab == .memo { memoTab.leave() }
         if next == .plan { plan.willShow(.tab) }
@@ -174,8 +175,13 @@ final class RootController: UIViewController {
         screens[next.rawValue].view.isHidden = false
         currentTab = next
         bar.select(next, animated: true)
-        if next == .bible { reader.showChrome() } else { setBarHidden(false) }
+        if next == .bible { reader.showChrome(); reader.placeToasts() } else { setBarHidden(false) }
         UIAccessibility.post(notification: .screenChanged, argument: nil)
+    }
+
+    /// 창 위의 띠를 제자리로(성경 탭에서는 절 메뉴를 피해 올라가 있다)
+    private func settleToasts() {
+        for case let toast as ToastView in view.subviews { toast.center.y = view.bounds.height - 127 }
     }
 
     private func leaveReader() {
@@ -187,6 +193,9 @@ final class RootController: UIViewController {
     /// 오늘 몫을 다 읽음: 통독 화면이 왼쪽에서 밀고 들어온다
     private func showPlanFromLeft() {
         guard currentTab == .bible else { return }
+        // 읽는 화면에 뜬 띠(비운 메모, 한 줄)는 숨는 화면에 두지 않는다
+        for case let toast as ToastView in reader.view.subviews { toast.move(to: view) }
+        settleToasts()
         if Theme.reduceMotion {
             UIView.transition(with: view, duration: 0.15, options: [.transitionCrossDissolve, .allowUserInteraction]) {
                 UIView.performWithoutAnimation { self.select(.plan) }

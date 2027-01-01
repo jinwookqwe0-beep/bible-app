@@ -53,7 +53,7 @@ final class ChapterView: UIView, UIScrollViewDelegate {
         frame.size = size
         scroll.frame = bounds
         page.show(next, content)
-        page.marks = verseMarks(book: next.book, chapter: next.chapter, records: records)
+        page.marks = verseMarks(book: next.book, chapter: next.chapter, records: records, present: Set(content.verses.map(\.number)))
         page.highlighted = highlighted
         if fresh { page.selected = [] }
         page.rebuild(width: size.width, safeTop: safeTop, typeset: typeset)

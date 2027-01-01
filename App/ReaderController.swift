@@ -233,7 +233,11 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
     /// 본문을 여는 함수 하나. 다른 장은 맨 위에서, 지금 장이면 읽던 자리를 두고 방식만 바꾼다.
     /// verse가 있으면 그 절이 보이게 연다(본문을 아직 못 읽었으면 읽은 뒤에).
     /// fromTop: "처음부터" — 지금 열린 장이어도 맨 위로
-    func open(_ chapter: ChapterRef, verse: Int? = nil, fromTop: Bool = false, mode: AppModel.ReadMode? = nil) {
+    /// false면 쓰던 메모를 저장하지 못해 움직이지 않았다
+    @discardableResult
+    func open(_ chapter: ChapterRef, verse: Int? = nil, fromTop: Bool = false, mode: AppModel.ReadMode? = nil) -> Bool {
+        // 다른 장으로 갈 때는 쓰던 메모 창을 먼저 저장하고 닫는다
+        guard chapter == model.lastPlace || !isViewLoaded || leaveMemo() else { return false }
         putAway()
         let same = chapter == model.lastPlace, switched = mode != nil && mode != model.readMode
         if let mode { model.readMode = mode }
@@ -245,7 +249,7 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
             wanted = nil
         }
         if same {
-            guard isViewLoaded else { return }
+            guard isViewLoaded else { return true }
             if switched {           // 머리와 장 끝 단추가 달라진다
                 finishTurn()
                 rebuild()
@@ -255,13 +259,13 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
                 model.lastVerse = nil
             }
             showWanted()
-            return
+            return true
         }
         model.lastPlace = chapter
         model.lastVerse = nil
         needsRestore = false
         held = nil
-        guard isViewLoaded else { return }
+        guard isViewLoaded else { return true }
         finishTurn()
         pages.forEach { $0.forget() }
         hide.reset()
@@ -269,11 +273,15 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
         clearSelection()
         updateChrome()
         rebuild()
+        return true
     }
 
     /// 기다리는 절이 있고 그 장이 놓여 있으면 그 자리로
     private func showWanted() {
-        guard let verse = wanted, current.chapter == chapter, let p = page.point(ofVerse: verse) else { return }
+        guard let verse = wanted, current.chapter == chapter, !page.verses.isEmpty else { return }
+        // 본문에 없는 절이면 버린다. 남겨 두면 나중에 엉뚱한 절로 뛴다.
+        guard page.verses.contains(where: { $0.number == verse }) else { wanted = nil; return }
+        guard let p = page.point(ofVerse: verse) else { return }
         wanted = nil
         current.setOffset(clamped(p.y - view.safeAreaInsets.top - 100))
         saveVerse()
@@ -538,6 +546,7 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
         model.lastPlace = target
         model.lastVerse = nil
         held = nil
+        wanted = nil
         // 고른 절이 없으면 띠를 다시 그리지 않는다(손을 놓는 순간 멈칫한다)
         if !old.page.selected.isEmpty {
             old.page.selected = []
@@ -666,7 +675,7 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
     }
 
     /// 본문 보기 중에 장 끝 단추로 움직이기 전에 쓰는 메모 창을 저장하고 닫는다. false면 움직이지 않는다(글은 창에 남는다).
-    private func leaveMemo() -> Bool {
+    func leaveMemo() -> Bool {
         guard memos.isWriting else { return true }
         guard memos.save() else { return false }
         if halfReturn != nil {          // 읽던 자리로 돌아가는 움직임 없이 치운다
@@ -846,11 +855,14 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
         placeToasts()
     }
 
-    /// 절 메뉴가 떠 있으면 되돌리기 띠를 메뉴 위 12pt로 올린다
-    private func placeToasts() {
-        let usual = view.bounds.height - 127        // ToastView의 제자리(가운데)
-        let above = tray.isHidden || !tray.isUserInteractionEnabled ? usual : tray.center.y - tray.bounds.height / 2 - 12 - 25
-        for case let toast as ToastView in view.subviews { toast.center.y = min(usual, above) }
+    /// 절 메뉴나 "칠했어요" 띠가 떠 있으면 되돌리기 띠를 그 위 12pt로 올린다. 창 위(root)의 띠도 성경 탭이 보이는 동안은 같다.
+    func placeToasts() {
+        var y = view.bounds.height - 127        // ToastView의 제자리(가운데)
+        if !tray.isHidden && tray.isUserInteractionEnabled { y = min(y, tray.center.y - tray.bounds.height / 2 - 12 - 25) }
+        if paintedOpen { y = min(y, painted.center.y - painted.bounds.height / 2 - 12 - 25) }
+        for host in [view, view.isHidden ? nil : parent?.view] {
+            for case let toast as ToastView in host?.subviews ?? [] { toast.center.y = y }
+        }
     }
 
     private func hideTray() {
@@ -917,6 +929,7 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
         painted.isHidden = false
         painted.isUserInteractionEnabled = true
         updateChrome()
+        placeToasts()
         if Theme.reduceMotion { painted.alpha = 0 } else {
             painted.alpha = 1
             painted.transform = CGAffineTransform(translationX: 0, y: 200)
@@ -939,6 +952,7 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
             if Theme.reduceMotion { self.painted.alpha = 0 } else { self.painted.transform = CGAffineTransform(translationX: 0, y: 200) }
         }, done: { _ in if !self.paintedOpen { self.painted.isHidden = true } })
         updateChrome()
+        placeToasts()
     }
 
     /// 이번에 새로 칠한 절만 지운다

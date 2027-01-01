@@ -208,6 +208,7 @@ final class DifferPage: SheetPage {
     private var columns: [(name: UILabel, capsule: CapsuleView, values: [UILabel], time: UILabel)] = []
     private var labels: [UILabel] = [], dividers: [UIView] = []
     private(set) var rows: [UIView] = []        // VoiceOver: 한 줄이 한 덩어리
+    var guideText: String { guide.attributedText?.string ?? "" }    // 시연
 
     init(preview p: Store.Preview, mine: String, backup: String) {
         keepMine = Choice("이 폰 것만 남기기", Records.droppedText(p.droppedKeepingMine, lines: p.droppedLinesKeepingMine, only: "백업에만"))
@@ -216,7 +217,7 @@ final class DifferPage: SheetPage {
         super.init(title: nil)
         heading.setLines("이 폰과 백업이 달라요", .now, color: Theme.ink, zoom: zoom)
         heading.accessibilityTraits = .header
-        guide.setLines("합치면 양쪽에 있는 것이 모두 남아요.\n같은 메모를 서로 다르게 고쳤으면 둘 다 남겨요.", .text, color: Theme.sub, zoom: zoom)
+        guide.setLines(p.guide, .text, color: Theme.sub, zoom: zoom)
         panel.backgroundColor = Theme.panel
         panel.layer.cornerRadius = 20
         panel.layer.cornerCurve = .continuous

@@ -114,23 +114,25 @@ extension RootController {
     func restore(_ data: Data, backupOnly: Bool) {
         let fromFirst = position != nil
         if fromFirst { plan.didHide() }
-        let before = model.store?.records
+        let before = model.store?.records.content
         do { try model.write { try $0.importBackup(data, backupOnly: backupOnly) } }
         catch {
             if fromFirst { plan.willShow(.tab) }
             return showNote("저장하지 못했어요")
         }
-        let changed = model.store?.records != before
+        // 지운 때만 바뀐 것은 바뀐 것이 아니다
+        let changed = model.store?.records.content != before
+        let undoable = changed && model.store?.canUndoRestore == true
         restorePage = nil
         let toast = { [weak self] in
             guard let self else { return }
-            let undo: (() -> Bool)? = changed ? { [weak self] in
+            let undo: (() -> Bool)? = undoable ? { [weak self] in
                 do { try self?.model.write { try $0.undoRestore() } }
                 catch { self?.showNote("저장하지 못했어요"); return false }
                 return true
             } : nil
-            let shown = ToastView.show("백업에서 되살렸어요", in: self.view, undo: undo)
-            self.restoreToast = changed ? shown : nil
+            let shown = ToastView.show(changed ? "백업에서 되살렸어요" : "바뀐 것이 없어요", in: self.view, undo: undo)
+            self.restoreToast = undoable ? shown : nil
         }
         guard fromFirst else {
             sheet?.close()

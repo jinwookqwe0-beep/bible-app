@@ -101,9 +101,11 @@ struct Records: Codable, Equatable {
                highlights: highlights.values.filter { !$0.off }.count)
     }
 
-    /// side만 남기면 합친 결과에서 빠지는 수. 메모는 판으로 센다(고친 다른 쪽도 빠지는 것).
+    /// 여기(반대쪽)에는 살아 있는데 side만 남기면 없는 수. 메모는 판으로 센다(따로 고친 것도 빠지는 것).
+    /// side의 산 메모가 거쳐 온 판은 빠지는 것이 아니다.
     func dropped(keeping side: Records) -> Counts {
-        let revs = Set(side.memos.values.filter { !$0.off }.map(\.rev))
+        let kept = side.memos.values.filter { !$0.off }
+        let revs = Set(kept.map(\.rev) + kept.flatMap(\.history))
         return Counts(chapters: reads.filter { !$0.value.off && side.reads[$0.key]?.off != false }.count,
                       memos: memos.values.filter { !$0.off && !revs.contains($0.rev) }.count,
                       highlights: highlights.filter { !$0.value.off && side.highlights[$0.key]?.off != false }.count)

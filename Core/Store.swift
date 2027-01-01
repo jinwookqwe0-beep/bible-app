@@ -58,7 +58,17 @@ final class Store {
         do {
             for d in [folder, copies] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
         } catch { throw StoreError.readFailed("\(error)") }
+        try? FileManager.default.removeItem(at: undoAside)      // 저장하다 꺼져 남은 것
         try load()
+    }
+
+    /// 가져온 파일의 꼴: 새 판 안내는 기록 파일일 때만. 아니면 백업 파일이 아니다.
+    private struct Shape: Decodable {
+        let savedAt: Int, records: Object
+        struct Object: Decodable {
+            private enum Key: String, CodingKey { case any }
+            init(from decoder: Decoder) throws { _ = try decoder.container(keyedBy: Key.self) }
+        }
     }
 
     // MARK: 읽기
@@ -131,10 +141,15 @@ final class Store {
         if new == records { return }
         guard new.isValid else { throw StoreError.invalid }
         let data = try encode(new)
-        // 되살린 뒤에 쓴 것을 되돌리기가 지우지 않게 먼저 끝낸다
-        do { try FileManager.default.removeItem(at: undoFile) }
+        // 되살린 뒤에 쓴 것을 되돌리기가 지우지 않게 먼저 치운다. 쓰기에 실패하면 제자리에 돌려놓는다.
+        do { try FileManager.default.moveItem(at: undoFile, to: undoAside) }
         catch let e as CocoaError where e.code == .fileNoSuchFile || e.code == .fileReadNoSuchFile {}
-        try data.write(to: main, options: .atomic)
+        do { try data.write(to: main, options: .atomic) }
+        catch {
+            try? FileManager.default.moveItem(at: undoAside, to: undoFile)
+            throw error
+        }
+        try? FileManager.default.removeItem(at: undoAside)
         records = new                      // 저장에 성공한 뒤에만 바꾼다
         writeDailyCopy(data)
     }
@@ -181,6 +196,7 @@ final class Store {
     }
     private var exportInfo: URL { folder.appendingPathComponent("last-export.json") }
     private var undoFile: URL { folder.appendingPathComponent("before-restore.json") }
+    private var undoAside: URL { folder.appendingPathComponent("before-restore.aside") }    // 저장하는 동안만
 
     func export() throws -> Data {
         let data = try encode(records)
@@ -212,23 +228,29 @@ final class Store {
         let mineChanged, backupChanged: Int?     // 기록에서 가장 늦게 바뀐 때
         let savedAt: Int                         // 백업한 때
         let kind: RestoreCase
+        let guide: String
     }
 
-    private func incoming(_ data: Data) throws -> Records {
-        guard let f = try Self.parse(data) else { throw StoreError.invalid }
-        return f.records
+    private static func incomingFile(_ data: Data) throws -> File {
+        if let h = head(data), h.version > version, (try? JSONDecoder().decode(Shape.self, from: data)) == nil {
+            throw StoreError.invalid
+        }
+        guard let f = try parse(data) else { throw StoreError.invalid }
+        return f
     }
+
+    private func incoming(_ data: Data) throws -> Records { try Self.incomingFile(data).records }
 
     /// 아무것도 바꾸지 않고 수만 센다
     func preview(_ data: Data) throws -> Preview {
-        guard let file = try Self.parse(data) else { throw StoreError.invalid }
+        let file = try Self.incomingFile(data)
         let other = file.records, m = records.merged(with: other)
         return Preview(mine: records.counts, backup: other.counts, merged: m.counts,
-                       droppedKeepingMine: m.dropped(keeping: records), droppedKeepingBackup: m.dropped(keeping: other),
-                       droppedLinesKeepingMine: m.droppedLines(keeping: records), droppedLinesKeepingBackup: m.droppedLines(keeping: other),
+                       droppedKeepingMine: other.dropped(keeping: records), droppedKeepingBackup: records.dropped(keeping: other),
+                       droppedLinesKeepingMine: other.droppedLines(keeping: records), droppedLinesKeepingBackup: records.droppedLines(keeping: other),
                        minePosition: records.position, backupPosition: other.position, mergedPosition: m.position,
                        mineChanged: records.lastChange, backupChanged: other.lastChange, savedAt: file.savedAt,
-                       kind: .of(mine: records, backup: other))
+                       kind: .of(mine: records, backup: other), guide: Records.guideText(mine: records, backup: other))
     }
 
     /// 기본은 합치기. backupOnly는 백업 쪽만 남긴다. 되살리기 전 사본을 못 만들면 멈춘다.
@@ -245,7 +267,8 @@ final class Store {
         let pending = folder.appendingPathComponent("before-restore.pending")
         try before.write(to: pending, options: .atomic)
         try save(new)
-        try FileManager.default.moveItem(at: pending, to: undoFile)
+        // 저장은 됐다. 이름 바꾸기만 실패하면 되돌리기가 없을 뿐이다(canUndoRestore).
+        try? FileManager.default.moveItem(at: pending, to: undoFile)
     }
 
     var canUndoRestore: Bool { FileManager.default.fileExists(atPath: undoFile.path) }

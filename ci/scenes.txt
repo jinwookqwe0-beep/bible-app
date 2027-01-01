@@ -166,6 +166,7 @@
 7 shot  closed-memo        -                    closed-memo
 7 shot  closed-count       -                    closed-count
 7 shot  closed-again       -                    closed-again
+7 shot  closed-settings    -                    closed-settings
 7 shot  copy-restored      -                    copy-restored
 7 shot  memos              05-메모모아보기            memos
 7 shot  memos-dark         -                    memos-dark         -theme dark
@@ -237,6 +238,14 @@
 8 shot  differ-merge        -                  differ-merge
 8 shot  differ-theirs       -                  differ-theirs
 8 shot  differ-mine         -                  differ-mine
+8 shot  differ-deleted      -                  differ-deleted
+8 shot  differ-deleted-big  -                  differ-deleted    -scale 1.35
+8 shot  differ-later        -                  differ-later
+8 shot  differ-later-big    -                  differ-later      -scale 1.35
+8 shot  differ-perday       -                  differ-perday
+8 shot  differ-perday-big   -                  differ-perday     -scale 1.35
+8 shot  differ-nochange     -                  differ-nochange
+8 shot  differ-nochange-big -                  differ-nochange   -scale 1.35
 7 video rm-tab-video        -                  home-tab       -delay 3 -reduceMotion 1
 7 video rm-find-video       -                  find-sheet-video -delay 3 -reduceMotion 1
 7 video rm-turn-video       -                  turn-button    -delay 3 -reduceMotion 1

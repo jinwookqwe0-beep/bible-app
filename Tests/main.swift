@@ -1118,6 +1118,124 @@ do {
     check(phone.lastExport?.position?.text == "창세기 11장까지" && phone.lastExport?.position?.read == 11, "내보낼 때의 자리")
 }
 
+// MARK: 지운 것이 있을 때의 빠지는 수와 안내 글
+do {
+    let none = Records.Counts()
+    let keepText = "합치면 양쪽에 있는 것이 모두 남아요.\n같은 메모를 서로 다르게 고쳤으면 둘 다 남겨요."
+    let goneText = "이 폰에서 나중에 지운 것은 합쳐도 돌아오지 않아요.\n되찾으려면 백업 것만 남기기를 누르세요."
+    let mixText = "합치면 양쪽 것을 모으고, 나중에 지운 것은 빼요.\n같은 메모를 서로 다르게 고쳤으면 둘 다 남겨요."
+    let lineText = "합치면 양쪽 것을 모으고, 나중에 지운 것은 빼요.\n메모가 다르면 둘 다, 한 줄이 다르면 나중 것을 남겨요."
+    set(hour: 12, day: 1)
+    // 내보낸 뒤 이 폰에서 하나 지움: 메모, 칠, 한 줄, 읽음
+    let kinds: [(String, (Store) throws -> Void, (Store) throws -> Void, Records.Counts, Int)] = [
+        ("메모", { _ = try $0.addMemo([Ref(1, 1, 1)], "남긴 말") }, { try $0.setMemo($0.records.memos.keys.first!, deleted: true) },
+         Records.Counts(chapters: 0, memos: 1, highlights: 0), 0),
+        ("칠", { try $0.paint([Ref(1, 1, 1)]) }, { try $0.erase([Ref(1, 1, 1)]) }, Records.Counts(chapters: 0, memos: 0, highlights: 1), 0),
+        ("한 줄", { try $0.setLine(Ref(1, 1, 1), "한 줄") }, { try $0.setLine(Ref(1, 1, 1), "") }, none, 1),
+        ("읽음", { try $0.setRead(ChapterRef(1, 1), true) }, { try $0.setRead(ChapterRef(1, 1), false) },
+         Records.Counts(chapters: 1, memos: 0, highlights: 0), 0),
+    ]
+    for (i, kind) in kinds.enumerated() {
+        let (name, make, remove, counts, lineCount) = kind
+        let s = open("gone\(i)")
+        must { try make(s) }
+        let file = must { try s.export() }
+        tick()
+        must { try remove(s) }
+        let p = must { try s.preview(file) }
+        check(p.kind != .same && p.droppedKeepingMine == counts && p.droppedLinesKeepingMine == lineCount, "\(name) 지움: 이 폰 것만")
+        check(p.droppedKeepingBackup == none && p.droppedLinesKeepingBackup == 0, "\(name) 지움: 백업 것만")
+        let before = s.records.content
+        must { try s.importBackup(file) }
+        check(s.records.content == before, "\(name) 지움: 합쳐도 산 내용 그대로")
+        must { try s.importBackup(file, backupOnly: true) }
+        check(s.records.content != before, "\(name) 지움: 백업 것만 남기면 돌아옴")
+        // 폰이 비면 empty로 갈리므로 안내 글은 남는 것이 있는 폰에서 본다
+        let t = open("goneT\(i)")
+        must { try make(t); try t.paint([Ref(2, 2, 2)]) }
+        let other = must { try t.export() }
+        tick()
+        must { try remove(t) }
+        check(must { try t.preview(other) }.guide == goneText, "\(name) 지움: 안내 글")
+        // 거꾸로: 백업 쪽에서 나중에 지움
+        let here = open("goneH\(i)"), there = open("goneB\(i)")
+        must { try make(here); try here.paint([Ref(2, 2, 2)]) }
+        must { try there.importBackup(here.export(), backupOnly: true) }
+        tick()
+        must { try remove(there) }
+        let back = must { try here.preview(there.export()) }
+        check(back.droppedKeepingBackup == counts && back.droppedLinesKeepingBackup == lineCount && back.droppedKeepingMine == none
+              && back.droppedLinesKeepingMine == 0, "\(name) 백업에서 지움: 수")
+        check(back.guide == mixText, "\(name) 백업에서 지움: 안내 글")
+    }
+    // 같은 절의 한 줄이 다름: 양쪽 1개, 폰이 더 새것이어도 "지운 것" 글이 아니다
+    let l1 = open("guideL1"), l2 = open("guideL2")
+    must { try l1.setLine(Ref(1, 1, 1), "폰의 줄") }
+    tick()
+    must { try l2.setLine(Ref(1, 1, 1), "백업의 줄") }
+    for (mine, theirs, name) in [(l1, l2, "폰이 옛것"), (l2, l1, "폰이 새것")] {
+        let p = must { try mine.preview(theirs.export()) }
+        check(p.droppedLinesKeepingMine == 1 && p.droppedLinesKeepingBackup == 1 && p.guide == lineText, "한 줄이 다름: \(name)")
+    }
+    // 메모를 폰에서만 고침: 옛 판은 빠지는 것이 아니다
+    let m = open("guideM"), n = open("guideN")
+    must { _ = try m.addMemo([Ref(1, 1, 1)], "처음") }
+    let id = m.records.memos.keys.first!
+    must { try n.importBackup(m.export(), backupOnly: true) }
+    let old = must { try n.export() }
+    tick()
+    must { try m.editMemo(id, text: "폰에서 고침") }
+    let only = must { try m.preview(old) }
+    check(only.droppedKeepingMine == none && only.droppedKeepingBackup.memos == 1 && only.guide == keepText, "폰에서만 고친 메모")
+    // 양쪽에서 따로 고침
+    tick()
+    must { try n.editMemo(id, text: "백업에서 고침") }
+    let both = must { try m.preview(n.export()) }
+    check(both.droppedKeepingMine.memos == 1 && both.droppedKeepingBackup.memos == 1 && both.guide == keepText, "따로 고친 메모")
+    // 하루 분량만 다름
+    let d1 = open("guideD1"), d2 = open("guideD2")
+    must { try d1.paint([Ref(1, 1, 1)]); try d2.importBackup(d1.export(), backupOnly: true); try d2.setPerDay(3) }
+    check(must { try d1.preview(d2.export()) }.guide == "하루에 읽을 분량만 달라요.\n이 폰은 1장, 백업은 3장이에요.", "하루 분량만 다름")
+}
+
+// MARK: 되살리기 되돌리기 파일과 가져온 파일의 꼴
+do {
+    set(hour: 12, day: 1)
+    let s = open("aside"), o = open("asideO")
+    must { try s.paint([Ref(1, 1, 1)]); try o.paint([Ref(1, 1, 2)]) }
+    tick()
+    let file = must { try o.export() }
+    let before = s.records
+    must { try s.importBackup(file) }
+    let after = s.records
+    let main = dir("aside").appendingPathComponent("records.json")
+    must { try fm.removeItem(at: main); try fm.createDirectory(at: main, withIntermediateDirectories: true)
+           try Data().write(to: main.appendingPathComponent("x")) }
+    check(throwsError { try s.undoRestore() } && s.records == after && s.canUndoRestore, "쓰기에 실패하면 되돌리기가 남음")
+    must { try fm.removeItem(at: main); try s.undoRestore() }
+    check(s.records == before && !s.canUndoRestore, "다시 누르면 되돌아감")
+    let aside = dir("aside").appendingPathComponent("before-restore.aside")
+    must { try Data("{}".utf8).write(to: aside) }
+    _ = open("aside")
+    check(!fm.fileExists(atPath: aside.path), "남은 옆 파일은 열 때 지움")
+
+    func refusal(_ text: String) -> StoreError? {
+        do { _ = try s.preview(Data(text.utf8)); return nil } catch { return error as? StoreError }
+    }
+    func newer(_ e: StoreError?) -> Bool { if case .newerVersion? = e { return true }; return false }
+    func invalid(_ e: StoreError?) -> Bool { if case .invalid? = e { return true }; return false }
+    check(newer(refusal(#"{"version":99,"savedAt":0,"records":{}}"#)), "새 판의 백업")
+    check(invalid(refusal(#"{"version":99}"#)) && invalid(refusal(#"{"version":2,"name":"x"}"#))
+          && invalid(refusal(#"{"version":2,"savedAt":1,"records":[]}"#)), "판 번호만 있는 다른 JSON")
+
+    // 본문에서 없어진 절: 메모 표시는 남은 마지막 절에
+    var r = Records()
+    r.memos["a"] = Memo(at: 1, off: false, created: 1, text: "글", verses: [Ref(1, 1, 1), Ref(1, 1, 5)], rev: "r", history: [])
+    check(verseMarks(book: 1, chapter: 1, records: r, present: [1, 2, 3]) == [1: [.memo]], "남은 마지막 절")
+    check(verseMarks(book: 1, chapter: 1, records: r, present: [2, 3]).isEmpty, "남은 절이 없으면 표시 없음")
+    check(verseMarks(book: 1, chapter: 1, records: r) == [5: [.memo]], "절 목록 없이는 끝 절")
+}
+
 // MARK: 되돌리기가 새로 쓴 글을 덮지 않는다
 do {
     set(hour: 12, day: 1)

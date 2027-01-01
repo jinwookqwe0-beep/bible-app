@@ -176,13 +176,15 @@ struct VerseSelection: Equatable {
 }
 
 /// 절마다 붙는 표시. 메모가 여러 절이면 마지막 절에 하나, 여럿이어도 하나.
-func verseMarks(book: Int, chapter: Int, records: Records) -> [Int: Set<MarkKind>] {
+/// present는 지금 본문에 있는 절. 본문이 바뀌어 끝 절이 없어진 메모는 남은 마지막 절에 붙는다.
+func verseMarks(book: Int, chapter: Int, records: Records, present: Set<Int>? = nil) -> [Int: Set<MarkKind>] {
     var out: [Int: Set<MarkKind>] = [:]
     for (key, line) in records.lines where !line.off {
         if let r = Ref(key: key), r.book == book, r.chapter == chapter { out[r.verse, default: []].insert(.line) }
     }
     for memo in records.memos.values where !memo.off {
-        if let r = memo.verses.filter({ $0.book == book && $0.chapter == chapter }).max() { out[r.verse, default: []].insert(.memo) }
+        let here = memo.verses.filter { $0.book == book && $0.chapter == chapter && present?.contains($0.verse) != false }
+        if let r = here.max() { out[r.verse, default: []].insert(.memo) }
     }
     return out
 }

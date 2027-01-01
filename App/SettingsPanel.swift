@@ -192,23 +192,24 @@ final class SettingsPanel: SheetPage {
     func refresh() {
         let store = model.store
         let perDay = store?.perDay ?? 1
-        amount.text = "\(perDay)장"
-        minus.isEnabled = perDay > Records.perDayRange.lowerBound
-        plus.isEnabled = perDay < Records.perDayRange.upperBound
+        let closed = store == nil                // 기록을 못 열었으면 값이 있는 척하지 않는다
+        amount.text = closed ? "" : "\(perDay)장"
+        minus.isEnabled = !closed && perDay > Records.perDayRange.lowerBound
+        plus.isEnabled = !closed && perDay < Records.perDayRange.upperBound
         for button in [minus, plus] {
             button.backgroundColor = button.isEnabled ? Theme.pale : Theme.panel
-            button.accessibilityValue = "\(perDay)장"
+            button.accessibilityValue = closed ? nil : "\(perDay)장"
         }
-        span.setLines(Position.span(left: Canon.chapters.count - (store?.readCount ?? 0), perDay: perDay),
+        span.setLines(closed ? "" : Position.span(left: Canon.chapters.count - (store?.readCount ?? 0), perDay: perDay),
                       .text, color: Theme.sub, zoom: zoom)
-        position.set(store?.records.position.text ?? "아직 없음")
+        position.set(store?.records.position.text ?? "기록을 열지 못했어요")
         let last = store?.lastExport?.at
         let due = store.map { BackupTime.due(lastExport: last, started: model.startedAt, now: $0.now) } ?? false
         if let store, let last {
             let now = Date(timeIntervalSince1970: Double(store.now) / 1000)
             backup.set(BackupTime.text(last, now: now, calendar: store.calendar), warn: due)
         } else {
-            backup.set("아직 없음", warn: due)
+            backup.set(closed ? "기록을 열지 못했어요" : "아직 없음", warn: due)
         }
         switch model.appearance {
         case .light: text.set("밝게")

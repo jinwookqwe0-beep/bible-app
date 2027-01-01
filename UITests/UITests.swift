@@ -611,6 +611,35 @@ final class UITests: XCTestCase {
         app.buttons["되돌리기"].tap()
     }
 
+    /// 본문 보기에서 메모를 다 지우고 "읽음 · 통독으로": 되돌리기 띠가 통독 화면에 남아 눌린다
+    func testEmptiedMemoToastFollowsToPlan() {
+        let app = launch(["-demo", "home-memo", "-store", "ui-emptied-plan"])
+        let resume = app.buttons["이어 쓰기"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 90), "메모 창이 안 뜸")
+        sleep(3)
+        resume.tap()
+        let body = app.buttons["본문 보기"]
+        XCTAssertTrue(body.waitForExistence(timeout: 10), "본문 보기가 없음")
+        sleep(1)
+        body.tap()
+        sleep(2)
+        let text = app.textViews["메모"]
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "쓰는 칸이 없음")
+        let count = (text.value as? String)?.count ?? 0
+        XCTAssertGreaterThan(count, 0, "쓴 글이 없음")
+        text.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: count + 2))
+        let done = app.buttons["12장 읽음"]
+        scrollAbove(app, until: done)
+        done.tap()
+        XCTAssertTrue(app.staticTexts["메모를 지웠어요"].waitForExistence(timeout: 10), "되돌리기 띠가 없음")
+        shot("ui-memo-emptied-plan")
+        app.buttons["되돌리기"].tap()
+        sleep(1)
+        app.buttons["메모"].tap()
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "옛 메모 글")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "되돌린 메모가 메모 탭에 없음")
+    }
+
     func testEmptiedMemoCanBeUndoneInMemoTab() {
         let app = launch(["-demo", "memos-idle", "-store", "ui-emptied"])
         XCTAssertTrue(memoRow(app).waitForExistence(timeout: 90), "메모 목록이 안 뜸")

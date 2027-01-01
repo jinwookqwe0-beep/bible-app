@@ -55,6 +55,13 @@ final class ToastView: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// 남은 시간과 되돌리기는 그대로, 다른 화면으로 옮긴다
+    func move(to host: UIView) {
+        host.subviews.compactMap { $0 as? ToastView }.forEach { $0.removeFromSuperview() }
+        frame = CGRect(x: (host.bounds.width - bounds.width) / 2, y: host.bounds.height - 152, width: bounds.width, height: bounds.height)
+        host.addSubview(self)
+    }
+
     func dismiss() {
         work?.cancel()
         Motion.brisk.run({ self.alpha = 0 }, done: { _ in self.removeFromSuperview() })
