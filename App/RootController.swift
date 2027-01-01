@@ -94,11 +94,7 @@ final class RootController: UIViewController {
     /// 메모 탭에서 "이어 쓰기" 뒤의 "본문 보기": 저장하고, 성경 탭을 그 절로 열고, 읽는 화면이 이어 쓴다.
     func continueInBody() {
         // 읽는 화면에서 쓰던 메모를 먼저 닫는다. 넘겨받은 뒤에 멈추면 글을 잃는다.
-        Trace.log("continueInBody 시작 tab=\(currentTab) writing=\(memoTab.host.isWriting)")
-        defer { Trace.log("continueInBody 끝 tab=\(currentTab) reader쓰는중=\(reader.memos.isWriting)") }
-        guard reader.leaveMemo() else { Trace.log("continueInBody: leaveMemo 거절"); return }
-        guard let handed = memoTab.host.handOff() else { Trace.log("continueInBody: handOff 없음"); return }
-        guard let first = handed.draft.refs.first else { Trace.log("continueInBody: 절 없음"); return }
+        guard reader.leaveMemo(), let handed = memoTab.host.handOff(), let first = handed.draft.refs.first else { return }
         openText(ChapterRef(first.book, first.chapter), verse: first.verse)
         reader.view.layoutIfNeeded()
         reader.memos.adopt(handed.draft, text: handed.text, range: handed.range)
@@ -161,8 +157,6 @@ final class RootController: UIViewController {
     }
 
     func select(_ next: Tab) {
-        Trace.log("select \(currentTab) -> \(next)\(next == currentTab ? " (같은 탭)" : "")")
-        if next == .memo { Trace.log("  부른 곳 " + Trace.callers) }
         note.isHidden = true
         guard next != currentTab else {
             if next == .plan { plan.goToday() }
@@ -198,7 +192,6 @@ final class RootController: UIViewController {
 
     /// 오늘 몫을 다 읽음: 통독 화면이 왼쪽에서 밀고 들어온다
     private func showPlanFromLeft() {
-        Trace.log("showPlanFromLeft tab=\(currentTab)")
         guard currentTab == .bible else { return }
         // 읽는 화면에 뜬 띠(비운 메모, 한 줄)는 숨는 화면에 두지 않는다
         for case let toast as ToastView in reader.view.subviews { toast.move(to: view) }

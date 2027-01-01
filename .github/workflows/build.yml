@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 전체, 컴파일만(UIKit 오류는 맥에서만 보인다), 좁은(까닭 찾기용 화면 시험만)
+        description: 전체 또는 컴파일만(UIKit 오류는 맥에서만 보인다)
         type: choice
-        options: [전체, 컴파일만, 좁은]
+        options: [전체, 컴파일만]
         default: 전체
 
 permissions:
@@ -28,7 +28,6 @@ env:
 
 jobs:
   app:
-    if: ${{ inputs.mode != '좁은' }}
     runs-on: macos-15     # Apple 칩 표준 러너. Intel 러너의 시뮬레이터는 느려 녹화에 중간 장면이 안 남는다
     timeout-minutes: 30
     outputs:
@@ -139,7 +138,7 @@ jobs:
 
   demo:
     needs: app
-    if: ${{ !cancelled() && inputs.mode == '전체' && needs.app.outputs.sim == 'success' }}
+    if: ${{ !cancelled() && inputs.mode != '컴파일만' && needs.app.outputs.sim == 'success' }}
     runs-on: macos-15
     timeout-minutes: 60
     strategy:
@@ -219,7 +218,7 @@ jobs:
 
   ui:
     needs: app
-    if: ${{ !cancelled() && (inputs.mode == '좁은' || (inputs.mode == '전체' && needs.app.outputs.sim == 'success')) }}
+    if: ${{ !cancelled() && inputs.mode != '컴파일만' && needs.app.outputs.sim == 'success' }}
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -238,10 +237,8 @@ jobs:
         timeout-minutes: 30
         env:
           TEST_RUNNER_OUT_DIR: ${{ github.workspace }}/out
-          ONLY: ${{ inputs.mode == '좁은' && '-only-testing:BibleUITests/UITests/testTraceAsIs -only-testing:BibleUITests/UITests/testTraceTyped -only-testing:BibleUITests/UITests/testTraceReader' || '' }}
         run: |
-          mkdir -p out
-          xcodebuild test $ONLY -project Bible.xcodeproj -scheme UITests -destination "id=$UDID" \
+          xcodebuild test -project Bible.xcodeproj -scheme UITests -destination "id=$UDID" \
             -derivedDataPath "$RUNNER_TEMP/uid" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" 2>&1 | tee out/ui-test.log
       - uses: actions/upload-artifact@v4
         if: always()
