@@ -213,18 +213,18 @@ final class MemoController: UIViewController, UITableViewDataSource, UITableView
         }, completion: { [weak self] _ in self?.table.reloadData() })
     }
 
-    private func width(_ s: String, _ font: UIFont) -> CGFloat { (s as NSString).size(withAttributes: [.font: font]).width }
+    private func width(_ s: String, _ font: UIFont, _ kern: CGFloat) -> CGFloat { (s as NSString).size(withAttributes: [.font: font, .kern: kern]).width }
 
     private func entry(_ item: MemoItem, now: Date, calendar: Calendar) -> Entry {
         let z = Theme.scale, room = view.bounds.width - 40
         let verses = item.refs.compactMap { ref in
             model.scripture?.chapter(ChapterRef(ref.book, ref.chapter))?.verses.first { $0.number == ref.verse }?.text
         }.joined(separator: " ")
-        func wrap(_ s: String, _ font: UIFont, _ most: Int, _ room: CGFloat) -> [String] {
-            s.isEmpty ? [] : Query.wrap(s, most: most) { width($0, font) <= room }
+        func wrap(_ s: String, _ font: UIFont, _ most: Int, _ room: CGFloat, kern: CGFloat = 0) -> [String] {
+            s.isEmpty ? [] : Query.wrap(s, most: most) { width($0, font, kern) <= room }
         }
         return Entry(item: item,
-                     lines: item.isMemo ? wrap(VerseActions.cleanLine(item.text), TextStyle.text17.font(z), 2, room)
+                     lines: item.isMemo ? wrap(VerseActions.cleanLine(item.text), TextStyle.text17.font(z), 2, room, kern: Theme.tracking)
                                         : wrap(verses, TextStyle.quote.font(z), 2, room - 4),
                      verse: item.isMemo ? wrap(verses, TextStyle.verse1.font(z), 1, room).first ?? "" : "",
                      place: MemoList.title(item.refs), date: MemoDate.short(item.at, now: now, calendar: calendar))
@@ -246,6 +246,7 @@ final class MemoController: UIViewController, UITableViewDataSource, UITableView
         ]
         for (i, (text, style, color, y)) in texts.enumerated() {
             let label = style.label(text, color: color, zoom: z)
+            label.tighten()
             label.textAlignment = .center
             label.adjustsFontSizeToFitWidth = true
             if i == 0 { label.accessibilityTraits = .header }
@@ -384,7 +385,9 @@ final class MemoItemCell: UITableViewCell {
         for (i, label) in texts.enumerated() {
             label.font = (memo ? TextStyle.text17 : TextStyle.quote).font(z)
             label.textColor = Theme.ink
+            label.attributedText = nil
             label.text = i < e.lines.count ? e.lines[i] : nil
+            if memo { label.tighten() }
         }
         backs.enumerated().forEach { $1.isHidden = memo || $0 >= e.lines.count }
         verse.font = TextStyle.verse1.font(z)

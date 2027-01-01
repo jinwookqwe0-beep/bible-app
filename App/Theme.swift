@@ -2,6 +2,7 @@ import UIKit
 
 /// 색, 글꼴, 움직임 값. 출처: 시안-2차 원본의 값.json, 움직임.json
 enum Theme {
+    static let tracking: CGFloat = -0.1
     private static func rgb(_ v: Int) -> UIColor {
         UIColor(red: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
     }
@@ -106,6 +107,15 @@ struct TextStyle {
         label.textColor = color
         label.text = text
         return label
+    }
+}
+
+extension UILabel {
+    /// 시안 글 모양의 자간. 긴 글에서 3pt 넘게 벌어지는 자리에만 건다(읽는 화면은 그대로 둔다).
+    /// font, textColor, text를 넣은 뒤에 부른다. 정렬은 그 뒤에.
+    func tighten() {
+        guard let text else { return }
+        attributedText = NSAttributedString(string: text, attributes: [.font: font!, .foregroundColor: textColor!, .kern: Theme.tracking])
     }
 }
 

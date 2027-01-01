@@ -99,7 +99,9 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         field.font = TextStyle.text17.font()
         field.textColor = Theme.ink
         field.tintColor = Theme.accent
-        field.attributedPlaceholder = NSAttributedString(string: "권 이름, ㄹㄱ, 룻 1:16, 낱말", attributes: [.foregroundColor: Theme.sub])
+        field.defaultTextAttributes.updateValue(Theme.tracking, forKey: .kern)
+        field.attributedPlaceholder = NSAttributedString(string: "권 이름, ㄹㄱ, 룻 1:16, 낱말",
+            attributes: [.foregroundColor: Theme.sub, .font: TextStyle.text17.font(), .kern: Theme.tracking])
         field.returnKeyType = .search
         field.autocorrectionType = .no
         field.spellCheckingType = .no
@@ -124,9 +126,8 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         for c in model.recent where c != model.lastPlace {
             let book = Canon.books[c.book - 1]
             let b = PressButton(type: .custom)
-            b.setTitle("\(book.name) \(c.chapter)\(book.unit)", for: .normal)
-            b.setTitleColor(Theme.ink, for: .normal)
-            b.titleLabel?.font = TextStyle.text.font()
+            b.setAttributedTitle(NSAttributedString(string: "\(book.name) \(c.chapter)\(book.unit)",
+                attributes: [.font: TextStyle.text.font(), .foregroundColor: Theme.ink, .kern: Theme.tracking]), for: .normal)
             b.backgroundColor = Theme.button
             b.layer.cornerRadius = 16
             b.addAction(UIAction { [weak self] _ in self?.choose(c) }, for: .touchUpInside)
@@ -180,7 +181,6 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         let bg = Theme.bg.resolvedColor(with: traitCollection)
         fade.colors = [bg.withAlphaComponent(0).cgColor, bg.cgColor, bg.cgColor]
         fade.locations = [0, NSNumber(value: 46.0 / 74), 1]
-        for b in recentButtons { b.setTitleColor(Theme.ink, for: .normal) }
     }
 
     override func layoutSubviews() {
@@ -198,7 +198,7 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         recentLabel.center = CGPoint(x: 20 + recentLabel.bounds.width / 2, y: 142)
         var x: CGFloat = 54, shown = 0
         for b in recentButtons {
-            let width = ceil(b.titleLabel?.intrinsicContentSize.width ?? 0) + 24
+            let width = ceil(b.attributedTitle(for: .normal)?.size().width ?? 0) + 24
             let fits = x + width <= w - 20 && shown == recentButtons.firstIndex(of: b)
             if fits {
                 b.frame = CGRect(x: x, y: 126, width: width, height: 32)
@@ -683,6 +683,7 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
             let view = UIView(frame: CGRect(x: 0, y: 0, width: w, height: 38 * zoom))
             let count = TextStyle.strong.label("본문 \(PlanLayout.number(total))곳", color: Theme.ink, zoom: zoom)
             let split = TextStyle.small.label("구약 \(PlanLayout.number(old)) · 신약 \(PlanLayout.number(total - old))", color: Theme.sub, zoom: zoom)
+            count.tighten()
             [count, split].forEach { $0.sizeToFit(); view.addSubview($0) }
             count.center = CGPoint(x: 20 + count.bounds.width / 2, y: 18 * zoom)
             split.center = CGPoint(x: w - 20 - split.bounds.width / 2, y: 18 * zoom)
@@ -697,6 +698,7 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
             view.addSubview(head)
             for (i, line) in lines.enumerated() {
                 let label = TextStyle.text.label(line, color: Theme.sub, zoom: zoom)
+                label.tighten()
                 label.textAlignment = .center
                 label.adjustsFontSizeToFitWidth = true
                 label.frame = CGRect(x: 20, y: (130 + CGFloat(i) * 21) * zoom - 10.5 * zoom, width: w - 40, height: 21 * zoom)
@@ -954,7 +956,7 @@ final class BookContent: UIView {
             }
         }
         let hit = super.hitTest(point, with: event)
-        if moving, hit is BookRow { return self }       // 옮겨 간 배치 자리의 줄은 잡지 않는다
+        if moving, hit is BookRow || hit is ChapterTile { return self }       // 옮겨 간 배치 자리의 줄·칸은 잡지 않는다
         (hit as? BookRow)?.startedMoving = false
         return hit
     }
@@ -1047,7 +1049,9 @@ final class CardView: UIControl {
     required init?(coder: NSCoder) { fatalError() }
 
     func fill(title: String, style: TextStyle, titleY: CGFloat, zoom: CGFloat) {
-        add(style.label(title, color: Theme.ink, zoom: zoom), x: 18, y: titleY)
+        let label = style.label(title, color: Theme.ink, zoom: zoom)
+        label.tighten()
+        add(label, x: 18, y: titleY)
         chevron.sizeToFit()
         chevron.center = CGPoint(x: bounds.width - 24, y: titleY)
     }

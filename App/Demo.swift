@@ -987,25 +987,27 @@ final class Demo {
             }
             check(strayed.isEmpty, "속이 날아오는 줄 \(strayed.map(\.book))")
             await wait(1)
-        case "find-mid":
+        case "find-mid", "find-mid-other":
             // 펼치는 중(0.1초 뒤)에 움직이고 있는 다른 권 줄을 누름. 손 떼는 판정은 release를 지난다.
+            // find-mid는 접히던 룻기(8), find-mid-other는 접혀 있던 사사기(7)
+            let second = scene == "find-mid" ? 8 : 7
             guard let find = await openFind() else { return }
             tap(find, row: 9)
             await wait(0.1)
-            let row = find.rows[7]
+            let row = find.rows[second - 1]
             guard let content = row.superview, let shownRow = row.layer.presentation(), let shownList = find.list.layer.presentation()
             else { return check(false, "움직이는 중이 아님") }
             let point = CGPoint(x: shownRow.frame.midX, y: shownRow.frame.midY + find.list.bounds.minY - shownList.bounds.minY)
             check(find.window?.hitTest(content.convert(point, to: nil), with: nil) === row, "보이는 자리의 줄을 못 찾음")
-            let before = rowY(find, 8)
+            let before = rowY(find, second)
             row.release(from: .zero, to: .zero)
             var worst: CGFloat = 0
             for _ in 0..<40 {
                 await wait(0.012)
-                worst = max(worst, abs(rowY(find, 8) - before))
+                worst = max(worst, abs(rowY(find, second) - before))
             }
             notes.append(String(format: "펼치는 중에 누른 줄 흔들림 최대 %.2fpt", worst))
-            check(find.openBook == 8 && worst <= 1, "둘째 권 \(find.openBook ?? 0), 흔들림 \(worst)pt")
+            check(find.openBook == second && worst <= 1, "둘째 권 \(find.openBook ?? 0), 흔들림 \(worst)pt")
             await wait(0.6)
         case "find-sheet-video":
             await wait(1)
