@@ -466,6 +466,7 @@ final class Demo {
     private func toast() -> ToastView? { reader.view.subviews.compactMap { $0 as? ToastView }.last }
 
     private func copy() async {
+        ToastView.seconds = 30          // 사진에 띠가 남게
         await scrollTo(verse: 9, screenY: 260)
         await press(verse: 9)
         await press(verse: 10)
@@ -1356,12 +1357,16 @@ final class Demo {
             await tap(entry: 0)
             check(tab.host.sheet?.isOpen == true && !tab.host.isWriting && keyboard == nil, "보기 창")
         case "memos-gone", "memos-undo":
+            if scene == "memos-gone" { ToastView.seconds = 30 }
             await tap(entry: 0)
             guard let sheet = tab.host.sheet else { return check(false, "창 없음") }
             press(sheet, label: "지우기")
             await wait(1)
             check(entries.count == 5 && ruthMemos().isEmpty, "안 지워짐 \(entries.count)")
-            guard scene == "memos-undo" else { break }
+            guard scene == "memos-undo" else {
+                check(found(ToastView.self, in: root.view) != nil, "띠 없음")
+                break
+            }
             guard let toast = root.view.subviews.compactMap({ $0 as? ToastView }).first else { return check(false, "띠 없음") }
             press(toast, label: "되돌리기")
             await wait(1)
@@ -1402,6 +1407,7 @@ final class Demo {
             guard await resumeFirst() else { return }
             let source = tab.host.overlay
             if scene == "memos-body-blank" {
+                ToastView.seconds = 30
                 source.textView.selectedRange = NSRange(location: 0, length: source.textView.textStorage.length)
                 source.textView.deleteBackward()
             }
@@ -1415,6 +1421,7 @@ final class Demo {
                 check(all.count == 1 && all.first?.text == memoText + " 이어서", "메모가 하나로 안 남음 \(all.count)")
             } else {
                 check(all.isEmpty, "빈 글이 안 지워짐")
+                check(found(ToastView.self, in: root.view) != nil, "띠 없음")
             }
             check(root.currentTab == .bible && model.lastPlace == ChapterRef(8, 1) && !reader.memos.isWriting, "성경 탭에 안 남음")
         case "memos-body-fail":
@@ -2291,7 +2298,7 @@ extension Demo {
                 try other.importBackup(mine, backupOnly: true)
                 if scene.hasPrefix("differ-perday") {
                     try other.setPerDay(3)
-                    expected = "하루에 읽을 분량만 달라요.\n이 폰은 1장, 백업은 3장이에요."
+                    expected = "하루에 읽을 분량만 달라요.\n이 폰은 1장, 백업은 3장, 합치면 3장이에요."
                 } else {
                     try other.setMemo(other.records.memos.first { !$0.value.off }?.key ?? "", deleted: true)
                     expected = "합치면 양쪽 것을 모으고, 나중에 지운 것은 빼요.\n같은 메모를 서로 다르게 고쳤으면 둘 다 남겨요."

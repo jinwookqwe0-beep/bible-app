@@ -777,6 +777,7 @@ final class UITests: XCTestCase {
         sleep(2)
         app.activate()
         XCTAssertTrue(field.waitForExistence(timeout: 10), "돌아오니 칸이 닫힘")
+        sleep(2)
         shot("ui-line-emptied-back")
         XCUIDevice.shared.press(.home)
         sleep(2)

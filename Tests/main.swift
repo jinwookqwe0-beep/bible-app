@@ -944,6 +944,10 @@ do {
     check(s[1].items.map { $0.id ?? "칠" } == ["d", "e", "칠"], "같은 절은 늦은 것부터")
 }
 
+// MARK: 모양이 아닌 본문 파일의 글
+do { _ = try Scripture(data: Data("{".utf8)); check(false, "잘못된 본문 파일을 읽음") }
+catch { check("\(error)" == "본문 파일 모양이 아니에요", "잘못된 본문 파일의 글 \(error)") }
+
 // MARK: 진짜 본문 (바깥 경로)
 let realPath = ProcessInfo.processInfo.environment["BIBLE_JSON"]
 if let path = realPath {
@@ -1195,7 +1199,13 @@ do {
     // 하루 분량만 다름
     let d1 = open("guideD1"), d2 = open("guideD2")
     must { try d1.paint([Ref(1, 1, 1)]); try d2.importBackup(d1.export(), backupOnly: true); try d2.setPerDay(3) }
-    check(must { try d1.preview(d2.export()) }.guide == "하루에 읽을 분량만 달라요.\n이 폰은 1장, 백업은 3장이에요.", "하루 분량만 다름")
+    check(must { try d1.preview(d2.export()) }.guide == "하루에 읽을 분량만 달라요.\n이 폰은 1장, 백업은 3장, 합치면 3장이에요.", "하루 분량만 다름")
+    // 이 폰에서 나중에 정함: 합치면 이 폰의 수
+    let d3 = open("guideD3"), d4 = open("guideD4")
+    must { try d4.setPerDay(3) }
+    tick()
+    must { try d3.setPerDay(2) }
+    check(must { try d3.preview(d4.export()) }.guide == "하루에 읽을 분량만 달라요.\n이 폰은 2장, 백업은 3장, 합치면 2장이에요.", "하루 분량만 다름: 폰이 나중")
 }
 
 // MARK: 되살리기 되돌리기 파일과 가져온 파일의 꼴

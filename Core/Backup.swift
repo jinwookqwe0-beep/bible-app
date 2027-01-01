@@ -51,7 +51,7 @@ extension Records {
     static func guideText(mine: Records, backup: Records) -> String {
         let here = mine.content, there = backup.content, merged = mine.merged(with: backup)
         let split = "같은 메모를 서로 다르게 고쳤으면 둘 다 남겨요."
-        if here.sameItems(as: there) { return "하루에 읽을 분량만 달라요.\n이 폰은 \(here.perDay)장, 백업은 \(there.perDay)장이에요." }
+        if here.sameItems(as: there) { return "하루에 읽을 분량만 달라요.\n이 폰은 \(here.perDay)장, 백업은 \(there.perDay)장, 합치면 \(merged.content.perDay)장이에요." }
         func kept(_ side: Records) -> Bool { side.dropped(keeping: merged) == Counts() && side.droppedLines(keeping: merged) == 0 }
         if kept(mine) && kept(backup) { return "합치면 양쪽에 있는 것이 모두 남아요.\n" + split }
         // 이 폰에 아예 없는 것. 한 줄은 글만 다른 것(더 옛 글)을 치지 않는다.

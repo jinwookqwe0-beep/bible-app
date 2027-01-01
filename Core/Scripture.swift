@@ -41,7 +41,7 @@ struct Scripture {
     init(data: Data) throws {
         let file: File
         do { file = try JSONDecoder().decode(File.self, from: data) }
-        catch { throw TextError(problems: ["본문 파일 모양이 아님"]) }
+        catch { throw TextError(problems: ["본문 파일 모양이 아니에요"]) }
         var problems: [String] = []
         name = file.이름 ?? ""
         credit = file.저작자표시 ?? ""

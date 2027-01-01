@@ -28,13 +28,15 @@ final class ToastView: UIView {
         return toast
     }
 
+    static var seconds: Double = 6      // 시연이 사진에 띠를 남길 때만 늘린다
+
     /// 6초 뒤에 사라진다. 다시 부르면 처음부터 센다.
     private func countDown() {
         work?.cancel()
         if UIAccessibility.isVoiceOverRunning { return }
         let work = DispatchWorkItem { [weak self] in self?.dismiss() }
         self.work = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.seconds, execute: work)
     }
 
     private init(_ text: String, undo: (() -> Bool)?) {
