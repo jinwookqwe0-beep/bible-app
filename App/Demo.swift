@@ -1874,7 +1874,7 @@ extension Demo {
             press(panel.plus)
             await wait(0.5)
             check(model.store?.perDay == 2 && panel.span.text == "남은 1,178장을 약 1년 7개월에 읽어요", "2장 \(panel.span.text ?? "")")
-            for _ in 0..<9 { press(panel.plus); await wait(0.2) }
+            for _ in 0..<8 { press(panel.plus); await wait(0.2) }     // 흐려진 단추는 안 눌린다
             check(model.store?.perDay == 10 && !panel.plus.isEnabled && panel.minus.isEnabled, "10장에서 멈춤")
             press(panel.minus)
             await wait(0.5)
