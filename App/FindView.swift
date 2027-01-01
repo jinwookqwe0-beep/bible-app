@@ -52,7 +52,7 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
     private var asked = 0
     private var pending: DispatchWorkItem?
 
-    private var chosen = false
+    private(set) var chosen = false
     // 시연이 결과 파일에 적는 시간(초)
     private(set) var gridSeconds: (first: Double, total: Double) = (0, 0)
     private(set) var openSeconds = 0.0

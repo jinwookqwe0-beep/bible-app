@@ -229,7 +229,8 @@ final class RootController: UIViewController {
                 self.openText(chapter, verse: verse, fromTop: fromTop)
             }
         }
-        content.onClose = { [weak sheet] in sheet?.close() }
+        // 장을 골라 닫을 때는 "차분"(움직임 6), 닫기 단추는 기본 창
+        content.onClose = { [weak sheet, weak content] in sheet?.close(motion: content?.chosen == true ? .calm : .sheet) }
         sheet.onClose = { [weak self] in
             self?.find = nil
             self?.reader.releasePlace()

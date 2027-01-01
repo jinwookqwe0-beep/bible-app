@@ -83,11 +83,11 @@ final class SheetView: UIView, UIGestureRecognizerDelegate {
         UIAccessibility.post(notification: .screenChanged, argument: panel)
     }
 
-    func close(velocity: CGFloat = 0) {
+    func close(velocity: CGFloat = 0, motion: Motion = .sheet) {
         guard isOpen else { return }
         isOpen = false
         isUserInteractionEnabled = false
-        Motion.sheet.run(velocity: velocity, {
+        motion.run(velocity: velocity, {
             if Theme.reduceMotion { self.alpha = 0 } else {
                 self.panel.transform = CGAffineTransform(translationX: 0, y: self.panelHeight)
                 self.dim.alpha = 0
