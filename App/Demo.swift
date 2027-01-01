@@ -900,9 +900,11 @@ final class Demo {
             let y = tile.convert(tile.bounds, to: find).minY
             check(find.openBook == 19 && y > 300 && y < 500, "62편 칸 y\(Int(y))")
             notes.append(String(format: "시편 장 칸 %.1fms / 전체 %.1fms", find.gridSeconds.first * 1000, find.gridSeconds.total * 1000))
-        case "find-big":
+        case "find-big", "find-big-mock":
             guard let find = await openFind(at: ChapterRef(52, 1)) else { return }
             check(find.openBook == 52 && topBooks(find, 52), "여는 자리")
+            // 시안은 골로새서부터 보이게 그렸다: 견주는 사진만 그 자리로
+            if scene == "find-big-mock" { find.list.contentOffset.y = find.rows[50].frame.minY }
         case "find-jump":
             guard let find = await openFind() else { return }
             press(find.segments.button(0))      // 이미 고른 구약을 눌러도 창세기로

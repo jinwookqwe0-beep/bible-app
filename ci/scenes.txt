@@ -131,7 +131,8 @@
 6 shot  find           06-고르기                 find
 6 shot  find-dark      -                      find-dark     -theme dark
 6 shot  find-long      06-고르기-긴권              find-long
-6 shot  find-big       08-큰글자-긴권이름            find-big      -scale 1.35
+6 shot  find-big       -                      find-big      -scale 1.35
+6 shot  find-big-mock  08-큰글자-긴권이름      find-big-mock -scale 1.35
 6 shot  find-jump      -                      find-jump
 6 shot  find-collapse  -                      find-collapse
 6 shot  find-toggle    -                      find-toggle
