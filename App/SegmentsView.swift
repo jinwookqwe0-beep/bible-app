@@ -1,6 +1,7 @@
 import UIKit
 
-/// 고르는 칸(시안 segments). 고른 칸이 "산뜻"으로 옮겨 간다. 바뀌면 .valueChanged.
+/// 고르는 칸(시안 segments). 고른 칸이 "산뜻"으로 옮겨 간다. 바뀌면 .valueChanged,
+/// 누를 때마다(이미 고른 칸이어도) .primaryActionTriggered.
 final class SegmentsView: UIControl {
     private let thumb = UIView()
     private var buttons: [UIButton] = []
@@ -19,13 +20,18 @@ final class SegmentsView: UIControl {
             let b = UIButton(type: .custom)
             b.setTitle(item, for: .normal)
             b.setTitleColor(Theme.ink, for: .normal)
-            b.addAction(UIAction { [weak self] _ in self?.select(i) }, for: .touchUpInside)
+            b.addAction(UIAction { [weak self] _ in
+                self?.select(i)
+                self?.sendActions(for: .primaryActionTriggered)
+            }, for: .touchUpInside)
             addSubview(b)
             buttons.append(b)
         }
         style()
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    func button(_ index: Int) -> UIButton { buttons[index] }
 
     func select(_ index: Int, notify: Bool = true) {
         guard index != selectedIndex, buttons.indices.contains(index) else { return }

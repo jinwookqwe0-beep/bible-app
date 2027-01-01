@@ -903,13 +903,16 @@ final class Demo {
             check(find.openBook == 52 && topBooks(find, 52), "여는 자리")
         case "find-jump":
             guard let find = await openFind() else { return }
-            find.segments.select(1)
+            press(find.segments.button(0))      // 이미 고른 구약을 눌러도 창세기로
+            await wait(1)
+            check(find.list.contentOffset.y < 1, "창세기 \(find.list.contentOffset.y)")
+            press(find.segments.button(1))
             await wait(1)
             check(abs(rowY(find, 40)) < 1, "마태복음 \(rowY(find, 40))")
             find.list.contentOffset.y -= 400
             await wait(0.3)
             check(find.segments.selectedIndex == 0, "손으로 올려도 구약으로 안 바뀜")
-            find.segments.select(1)
+            press(find.segments.button(1))
             await wait(1)
         case "find-collapse":
             guard let find = await openFind(through: ChapterRef(19, 61), at: ChapterRef(19, 62)) else { return }
@@ -1059,6 +1062,15 @@ final class Demo {
             again.choose(ChapterRef(8, 1), fromTop: true)
             await wait(1.2)
             check(reader.scroll.contentOffset.y < 1 && model.lastVerse == nil, "처음부터 \(reader.scroll.contentOffset.y)")
+        case "find-return":      // 결과가 오기 전에 자판 단추
+            guard let find = await openFind() else { return }
+            await typed(find, "룻 1:1", keyboard: false)
+            find.field.text = "룻 1:16"
+            _ = find.textFieldShouldReturn(find.field)
+            await wait(1.2)
+            // 16절로 갔으면 1절은 위로 지나가 있다(1절로 갔으면 머리 아래에 남는다)
+            let y = reader.page.point(ofVerse: 1).map { reader.page.convert($0, to: nil).y } ?? 999
+            check(closed() && y < reader.view.safeAreaInsets.top + 20, "1절이 y\(Int(y))")
         case "find-same":
             guard let find = await openFind() else { return }
             find.onClose?()

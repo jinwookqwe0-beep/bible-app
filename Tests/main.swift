@@ -897,6 +897,51 @@ do {
     check(withTopic("룻기") == "룻기는" && withTopic("요한복음") == "요한복음은" && withTopic("시편") == "시편은" && withTopic("love") == "love는", "은·는")
 }
 
+// MARK: 메모 모아 보기의 목록
+do {
+    func ms(_ month: Int, _ day: Int, _ hour: Int, _ minute: Int = 0, year: Int = 2027) -> Int {
+        Int(cal.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))!.timeIntervalSince1970) * 1000
+    }
+    let now = cal.date(from: DateComponents(year: 2027, month: 3, day: 13, hour: 9))!
+    func paint(_ r: inout Records, _ ref: Ref, _ at: Int, off: Bool = false) { r.highlights[ref.key] = Flag(at: at, off: off) }
+    func memo(_ r: inout Records, _ id: String, _ ref: Ref, _ at: Int, off: Bool = false) {
+        r.memos[id] = Memo(at: at, off: off, created: at, text: "글 \(id)", verses: [ref], rev: id, history: [])
+    }
+    var r = Records()
+    for v in [1, 2, 3, 5] { paint(&r, Ref(8, 1, v), ms(3, 7, 10, v)) }
+    var g = MemoList.paints(r, calendar: cal)
+    check(g.map { $0.refs.map(\.verse) } == [[1, 2, 3], [5]] && g[0].at == ms(3, 7, 10, 3), "이어진 절은 한 항목, 떨어지면 따로")
+    r.lines["8.1.2"] = Line(at: ms(3, 7, 11), off: false, text: "가운데 한 줄")
+    g = MemoList.paints(r, calendar: cal)
+    check(g.map { $0.refs.map(\.verse) } == [[1, 2], [3], [5]] && g[0].text == "가운데 한 줄" && g[1].text.isEmpty, "한 줄이 있는 절에서 끊음")
+    r = Records()
+    paint(&r, Ref(8, 1, 1), ms(3, 8, 3, 59)); paint(&r, Ref(8, 1, 2), ms(3, 8, 4, 0))
+    check(MemoList.paints(r, calendar: cal).count == 2, "3시 59분과 4시는 다른 날")
+    paint(&r, Ref(8, 1, 1), ms(3, 7, 23)); paint(&r, Ref(8, 1, 2), ms(3, 8, 3, 59))
+    check(MemoList.paints(r, calendar: cal).count == 1, "자정 넘어 4시 전은 같은 날")
+    paint(&r, Ref(8, 1, 2), ms(3, 8, 3, 59), off: true)
+    check(MemoList.paints(r, calendar: cal).map { $0.refs.count } == [1], "지운 칠은 뺌")
+
+    r = Records()
+    paint(&r, Ref(8, 2, 1), ms(3, 1, 12))
+    memo(&r, "a", Ref(19, 23, 1), ms(3, 1, 3))            // 4시 전이라 2월
+    memo(&r, "b", Ref(1, 1, 1), ms(12, 31, 12, year: 2026))
+    memo(&r, "c", Ref(43, 3, 16), ms(3, 5, 12))
+    memo(&r, "d", Ref(8, 1, 16), ms(3, 5, 12))
+    memo(&r, "x", Ref(8, 1, 1), ms(3, 9, 12), off: true)
+    var s = MemoList.sections(r, filter: .all, bibleOrder: false, now: now, calendar: cal)
+    check(s.map(\.title) == ["3월", "2월", "2026년 12월"], "달 머리 \(s.map(\.title))")
+    check(s[0].items.map { $0.id ?? "칠" } == ["d", "c", "칠"] && s[0].book == nil, "늦은 것부터, 같으면 성경 순")
+    s = MemoList.sections(r, filter: .all, bibleOrder: true, now: now, calendar: cal)
+    check(s.map(\.title) == ["창세기", "룻기", "시편", "요한복음"] && s.map(\.book) == [1, 8, 19, 43], "성경 순 머리 \(s.map(\.title))")
+    check(s[1].items.map { $0.id ?? "칠" } == ["d", "칠"], "권 안에서는 장, 절 순")
+    check(MemoList.sections(r, filter: .memos, bibleOrder: false, now: now, calendar: cal).flatMap(\.items).allSatisfy(\.isMemo), "메모만")
+    check(MemoList.sections(r, filter: .paints, bibleOrder: false, now: now, calendar: cal).flatMap(\.items).map(\.isMemo) == [false], "칠한 절만")
+    memo(&r, "e", Ref(8, 2, 1), ms(3, 20, 12))
+    s = MemoList.sections(r, filter: .all, bibleOrder: true, now: now, calendar: cal)
+    check(s[1].items.map { $0.id ?? "칠" } == ["d", "e", "칠"], "같은 절은 늦은 것부터")
+}
+
 // MARK: 진짜 본문 (바깥 경로)
 let realPath = ProcessInfo.processInfo.environment["BIBLE_JSON"]
 if let path = realPath {

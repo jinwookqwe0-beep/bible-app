@@ -78,6 +78,18 @@ enum MemoDate {
         return d.year == today.year ? day : "\(d.year!)년 \(day)"
     }
 
+    /// 같은 날(새벽 4시 기준)인지 가르는 값
+    static func day(_ at: Int, calendar: Calendar) -> Int {
+        let d = parts(date(at), calendar)
+        return d.year! * 10000 + d.month! * 100 + d.day!
+    }
+
+    /// 목록의 머리: "3월", 지난해부터는 "2026년 12월"
+    static func month(_ at: Int, now: Date, calendar: Calendar) -> String {
+        let d = parts(date(at), calendar)
+        return d.year == parts(now, calendar).year ? "\(d.month!)월" : "\(d.year!)년 \(d.month!)월"
+    }
+
     /// "3월 13일 토요일"
     static func long(_ at: Int, calendar: Calendar) -> String {
         let d = parts(date(at), calendar)

@@ -147,6 +147,7 @@
 6 shot  find-many      -                      find-many
 6 shot  find-result    -                      find-result
 6 shot  find-top       -                      find-top
+6 shot  find-return    -                      find-return
 6 shot  find-same      -                      find-same
 6 shot  find-plan-row  -                      find-plan-row
 6 shot  find-hold      -                      find-hold

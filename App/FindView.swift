@@ -112,7 +112,8 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
             self?.field.resignFirstResponder()
             self?.onClose?()
         }, for: .touchUpInside)
-        segments.addAction(UIAction { [weak self] _ in self?.jump() }, for: .valueChanged)
+        // 건너뛰기라서 이미 고른 쪽을 다시 눌러도 간다
+        segments.addAction(UIAction { [weak self] _ in self?.jump() }, for: .primaryActionTriggered)
         [pill, glass, field, clear, close, segments, recentLabel].forEach(addSubview)
 
         for c in model.recent where c != model.lastPlace {
@@ -521,12 +522,13 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         }
     }
 
-    /// 자리를 쳤으면 첫 카드를 열고, 아니면 자판만 내린다
+    /// 자리를 쳤으면 첫 카드를 열고, 아니면 자판만 내린다.
+    /// 화면의 결과는 한 박자 늦을 수 있어 지금 친 글로 다시 셈한다.
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
         textField.resignFirstResponder()
-        switch items.first {
+        switch Query.place(Query.normalize(textField.text ?? ""), in: model.scripture) {
         case .verse(let ref)?: choose(ChapterRef(ref.book, ref.chapter), verse: ref.verse)
-        case .chapter(let c, let fromTop)?: choose(c, fromTop: fromTop)
+        case .chapter(let c)?: choose(c)
         default: break
         }
         return false
