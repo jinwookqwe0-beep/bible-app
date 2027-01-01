@@ -22,6 +22,7 @@ final class PlanController: UIViewController {
     private var stems: [UIView] = []
 
     private(set) var drawn: PlanLayout?     // 지금 그려져 있는 상태. 안 보이는 동안에는 그대로 둔다.
+    private(set) var buildSeconds = 0.0     // 처음 한 번 셈해 놓는 데 걸린 시간(시연)
     private var drawnDay = ""
     private var builtFor = CGRect.zero
     private var shown = true                // 켜면 통독 탭
@@ -98,7 +99,9 @@ final class PlanController: UIViewController {
         scroll.frame = view.bounds
         scroll.contentInset = UIEdgeInsets(top: safe + 114, left: 0, bottom: 134, right: 0)
         work?.cancel()
+        let start = CFAbsoluteTimeGetCurrent()
         rebuild(layout())
+        if buildSeconds == 0 { buildSeconds = CFAbsoluteTimeGetCurrent() - start }
         scrollToToday()
     }
 

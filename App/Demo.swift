@@ -777,6 +777,7 @@ final class Demo {
         }
         await wait(0.6)
         notes.append(String(format: "통독 장면 %.1f초", CACurrentMediaTime() - began))
+        notes.append(String(format: "통독 첫 화면 놓기 %.1fms", root.plan.buildSeconds * 1000))
     }
 
     /// 움직임 8: 통독 단추 → 장 끝 → 읽음 → 통독이 왼쪽에서 들어와 알약이 찬다
