@@ -18,6 +18,7 @@ final class Demo {
     private var failures: [String] = []
     private var keyboard: CGRect?
     private var keyboardHides = 0
+    private var seed: Data?             // 백업 장면에서 두 쪽이 같이 가진 기록
 
     /// 시연용 앱: 지어낸 본문, 임시 폴더와 설정, 멈춘 시계(2027년 3월 13일 토요일 오전 9:41, 한국 시간)
     static func launch(scene: String, window: UIWindow) {
@@ -1998,12 +1999,19 @@ extension Demo {
         return try body()
     }
 
+    /// 두 쪽이 같이 가진 기록. 메모의 이름표가 같아야 해서 한 번만 만들어 두 쪽이 들여온다.
+    private func commonData() throws -> Data {
+        if let seed { return seed }
+        let store = try Store(folder: tempFolder(), clock: { [clock] in clock.now }, calendar: model.store?.calendar ?? .current)
+        let data = try earlier(100_000) { () -> Data in try Self.common(store); return try store.export() }
+        seed = data
+        return data
+    }
+
     /// 이 폰의 기록: 공통(어제) + 폰 것(한 시간 전)
     private func phoneRecords() {
-        guard let calendar = model.store?.calendar else { return }
         do {
-            let seed = try Store(folder: tempFolder(), clock: { [clock] in clock.now }, calendar: calendar)
-            let shared = try earlier(100_000) { () -> Data in try Self.common(seed); return try seed.export() }
+            let shared = try commonData()
             try earlier(3600) {
                 try model.write { try $0.importBackup(shared) }
                 try model.write { try Self.mine($0) }
@@ -2015,16 +2023,14 @@ extension Demo {
         FileManager.default.temporaryDirectory.appendingPathComponent("demo-other-\(UUID().uuidString)")
     }
 
-    /// 다른 폰에서 만든 백업 파일. ago초 전에 내보냈다.
-    private func backupFile(_ builds: [(Store) throws -> Void], ago: Double = 39_660) -> URL {
+    /// 다른 폰에서 만든 백업 파일: 공통에 build를 더한 것. ago초 전에 내보냈다.
+    private func backupFile(_ build: (Store) throws -> Void, ago: Double = 39_660) -> URL {
         do {
-            let other = try earlier(100_000) { () -> Store in
-                let store = try Store(folder: tempFolder(), clock: { [clock] in clock.now }, calendar: model.store?.calendar ?? .current)
-                try builds.first?(store)
-                return store
-            }
+            let shared = try commonData()
+            let other = try Store(folder: tempFolder(), clock: { [clock] in clock.now }, calendar: model.store?.calendar ?? .current)
+            try earlier(100_000) { try other.importBackup(shared) }
             return try earlier(ago) {
-                for build in builds.dropFirst() { try build(other) }
+                try build(other)
                 let data = try other.export()
                 return file(data)
             }
@@ -2172,7 +2178,7 @@ extension Demo {
             guard let day = names.first(where: { $0.hasPrefix("day-") }) else { return check(false, "사본 없음 \(names)") }
             url = copies.appendingPathComponent(day)
         } else {
-            url = backupFile([Self.common, Self.mine])
+            url = backupFile(Self.mine)
         }
         let bytes = recordsBytes
         root.pickedBackup(url)
@@ -2184,7 +2190,7 @@ extension Demo {
         switch scene {
         case "restore-cancel":
             // "다른 백업 고르기"로 두 번째 파일을 고른 것: 새 화면 하나만 남는다
-            root.pickedBackup(backupFile([Self.common, Self.theirs]))
+            root.pickedBackup(backupFile(Self.theirs))
             await wait(1.2)
             guard let again = root.restorePage as? RestorePage, again !== page else { return check(false, "다시 고른 화면 없음") }
             check(again.tally.texts == ["창세기 9장까지", "메모 9개, 칠한 절 12곳"] && count(RestorePage.self, in: root.view) == 1,
@@ -2213,7 +2219,7 @@ extension Demo {
     /// 이 폰과 백업이 다를 때(설정에서)
     private func differScene() async {
         phoneRecords()
-        let url = backupFile([Self.common, Self.theirs])
+        let url = backupFile(Self.theirs)
         guard await openBackupScreen() != nil else { return }
         let bytes = recordsBytes
         root.pickedBackup(url)
