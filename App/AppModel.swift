@@ -22,18 +22,32 @@ final class AppModel {
     private(set) var loadSeconds = 0.0          // 본문을 읽는 데 걸린 시간
     let library: TextLibrary
     private let defaults: UserDefaults
+    private let openStore: () throws -> Store
+    var onReopen: (() -> Void)?
 
     init(records: URL, text: URL, defaults: UserDefaults = .standard,
-         clock: @escaping () -> Date = Date.init, calendar: Calendar = .current) {
+         clock: @escaping () -> Date = Date.init, calendar: Calendar = .autoupdatingCurrent) {
         library = TextLibrary(folder: text)
         self.defaults = defaults
-        do { store = try Store(folder: records, clock: clock, calendar: calendar) }     // 못 열면 저장하지 않는다(빈 상태로 덮어쓰지 않게)
+        openStore = { try Store(folder: records, clock: clock, calendar: calendar) }
+        do { store = try openStore() }     // 못 열면 저장하지 않는다(빈 상태로 덮어쓰지 않게)
         catch { storeProblem = "\(error)" }
         day = store?.todayKey ?? ""
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkDay() }
+            MainActor.assumeIsolated { self?.reopen(); self?.checkDay() }
         }
         waitForNextDay()
+    }
+
+    /// 켤 때 기록을 못 열었으면(잠긴 채 켜짐 등) 앞으로 올 때 다시 열어 본다
+    private func reopen() {
+        guard store == nil else { return }
+        do { store = try openStore() }
+        catch { storeProblem = "\(error)"; return }
+        storeProblem = nil
+        day = store?.todayKey ?? ""
+        changed()
+        onReopen?()
     }
 
     // MARK: 하루 넘김(새벽 4시)

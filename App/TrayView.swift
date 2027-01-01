@@ -3,10 +3,10 @@ import UIKit
 /// 절 메뉴: 그 자리에 칠하기 / 메모로 빼기
 final class TrayView: UIView {
     let titleLabel = UILabel()
-    let closeButton = UIButton(type: .system)
+    let closeButton = WideButton(type: .system)
     let paintButton = UIButton(type: .system)
     let memoButton = UIButton(type: .system)
-    let copyButton = UIButton(type: .system)
+    let copyButton = WideButton(type: .system)
     let lineButton = PressButton(type: .custom)       // 칠한 절만 골랐을 때 맨 아래 "한 줄" 자리
     private let lineIcon = UIImageView(), lineText = UILabel(), lineAction = UILabel()
     private let choices = UIStackView()

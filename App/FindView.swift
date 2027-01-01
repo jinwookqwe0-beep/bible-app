@@ -219,7 +219,13 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
     }
 
     /// 읽음이 바뀜(길게 누르기와 되돌리기)
-    @objc private func changed() { books.reload(and: foundTiles) }
+    @objc private func changed() {
+        books.reload(and: foundTiles)
+        // 본문을 읽는 중에 친 낱말은 본문이 준비되면 다시 찾는다
+        if searchedWithoutText && model.scripture != nil { typed() }
+    }
+
+    private var searchedWithoutText = false
 
     private var foundTiles: [ChapterTile] {
         table.visibleCells.compactMap { ($0 as? HostCell)?.hosted as? ChipGrid }.flatMap(\.tiles)
@@ -253,8 +259,10 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         setReturnKey(text)
         asked += 1
         pending?.cancel()
+        searchedWithoutText = false
         if Query.bookName(text).isEmpty { return show([], query: "") }      // 고르기 목록으로(보던 자리 그대로)
         let mine = asked, scripture = model.scripture
+        searchedWithoutText = scripture == nil
         // 0.15초 모아서 화면 스레드 밖에서. 늦게 온 옛 결과는 버린다.
         let item = DispatchWorkItem { [weak self] in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -281,6 +289,9 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         case .chapter(let c)?:
             return [.chapter(c, fromTop: false)]
         case .outOfRange(let number)?:
+            if let c = result.shortChapter {
+                return [.message("그 자리를 찾지 못했어요", ["\(withTopic(Canon.title(c))) \(result.lastVerse)절까지 있어요"])]
+            }
             let book = Canon.books[number - 1]
             return [.message("그 자리를 찾지 못했어요", ["\(withTopic(book.name)) \(book.chapters)\(book.unit)까지 있어요"])]
         case nil:

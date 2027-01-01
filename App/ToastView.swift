@@ -1,7 +1,7 @@
 import UIKit
 
 /// 지우거나 바꾼 바로 뒤 막대 위에 뜨는 띠(시안 화면2.py toast). 6초 뒤 사라지고,
-/// VoiceOver가 켜져 있으면 닫을 때까지 남는다.
+/// VoiceOver가 켜져 있으면 닫을 때까지 남는다. undo가 실패(false)하면 띠가 남아 다시 누를 수 있다.
 final class ToastView: UIView {
     private let label: UILabel
     private var undoButton: UIButton?
@@ -9,7 +9,7 @@ final class ToastView: UIView {
 
     /// undo가 없으면 되돌리기 없는 모양. stays면 닫을 때까지 남긴다(부품 사진).
     @discardableResult
-    static func show(_ text: String, in host: UIView, stays: Bool = false, undo: (() -> Void)? = nil) -> ToastView {
+    static func show(_ text: String, in host: UIView, stays: Bool = false, undo: (() -> Bool)? = nil) -> ToastView {
         host.subviews.compactMap { $0 as? ToastView }.forEach { $0.removeFromSuperview() }
         let toast = ToastView(text, undo: undo)
         let labelWidth = toast.label.intrinsicContentSize.width
@@ -24,15 +24,20 @@ final class ToastView: UIView {
         if !Theme.reduceMotion { toast.transform = CGAffineTransform(translationX: 0, y: 12) }
         Motion.brisk.run { toast.alpha = 1; toast.transform = .identity }
         UIAccessibility.post(notification: .announcement, argument: text)
-        if !stays && !UIAccessibility.isVoiceOverRunning {
-            let work = DispatchWorkItem { [weak toast] in toast?.dismiss() }
-            toast.work = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: work)
-        }
+        if !stays { toast.countDown() }
         return toast
     }
 
-    private init(_ text: String, undo: (() -> Void)?) {
+    /// 6초 뒤에 사라진다. 다시 부르면 처음부터 센다.
+    private func countDown() {
+        work?.cancel()
+        if UIAccessibility.isVoiceOverRunning { return }
+        let work = DispatchWorkItem { [weak self] in self?.dismiss() }
+        self.work = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: work)
+    }
+
+    private init(_ text: String, undo: (() -> Bool)?) {
         label = TextStyle.strong16.label(text, color: Theme.ink, zoom: Theme.scale)
         super.init(frame: .zero)
         ShadowView.lift(self, radius: 25, color: Theme.float, dy: 8, blur: 28, strength: 0.2, near: 0.1)
@@ -42,7 +47,7 @@ final class ToastView: UIView {
             b.setTitle("되돌리기", for: .normal)
             b.titleLabel?.font = TextStyle.strong.font(Theme.scale)
             b.tintColor = Theme.accent
-            b.addAction(UIAction { [weak self] _ in undo(); self?.dismiss() }, for: .touchUpInside)
+            b.addAction(UIAction { [weak self] _ in if undo() { self?.dismiss() } else { self?.countDown() } }, for: .touchUpInside)
             addSubview(b)
             undoButton = b
         }

@@ -29,7 +29,7 @@ final class MemoController: UIViewController, UITableViewDataSource, UITableView
     let table = UITableView(frame: .zero, style: .plain)
     private(set) var rows: [Row] = []
     let segments = SegmentsView(items: ["모두", "메모", "칠한 절"])
-    let orderButton = UIButton(type: .custom)
+    let orderButton = WideButton(type: .custom)
     private let orderLabel = UILabel(), orderIcon = UIImageView()
     private var titleLabel = UILabel()
     private let headBack = UIView()
@@ -241,9 +241,11 @@ final class MemoController: UIViewController, UITableViewDataSource, UITableView
         guard let title else { return }
         let z = Theme.scale, w = view.bounds.width, safe = view.safeAreaInsets.top
         let box = UIView(frame: CGRect(x: 0, y: safe + 290, width: w, height: 160 + 48 * z))
-        let texts: [(String, TextStyle, UIColor, CGFloat)] = [
-            (title, .title, Theme.ink, 20), ("본문에서 절을 누르면", .text, Theme.sub, 52), ("칠하거나 메모로 뺄 수 있어요.", .text, Theme.sub, 73),
-        ]
+        // 기록을 못 열었으면 없는 것처럼 말하지 않는다
+        let closed = model.store == nil
+        let texts: [(String, TextStyle, UIColor, CGFloat)] = closed
+            ? [("기록을 열지 못했어요", .title, Theme.ink, 20), ("적어 둔 기록은 그대로 있어요", .text, Theme.sub, 52)]
+            : [(title, .title, Theme.ink, 20), ("본문에서 절을 누르면", .text, Theme.sub, 52), ("칠하거나 메모로 뺄 수 있어요.", .text, Theme.sub, 73)]
         for (i, (text, style, color, y)) in texts.enumerated() {
             let label = style.label(text, color: color, zoom: z)
             label.tighten()

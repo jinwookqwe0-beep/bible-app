@@ -15,6 +15,13 @@ class PressButton: UIButton {
     }
 }
 
+/// 모양은 그대로 두고 누르는 자리만 44pt 이상으로
+final class WideButton: UIButton {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.insetBy(dx: min(0, (bounds.width - 44) / 2), dy: min(0, (bounds.height - 44) / 2)).contains(point)
+    }
+}
+
 /// 둥근 단추(시안 roundbtn). 크기는 반지름의 두 배로 스스로 정한다.
 final class RoundButton: PressButton {
     private var radius: CGFloat = 18

@@ -124,9 +124,10 @@ extension RootController {
         restorePage = nil
         let toast = { [weak self] in
             guard let self else { return }
-            let undo: (() -> Void)? = changed ? { [weak self] in
+            let undo: (() -> Bool)? = changed ? { [weak self] in
                 do { try self?.model.write { try $0.undoRestore() } }
-                catch { self?.showNote("저장하지 못했어요") }
+                catch { self?.showNote("저장하지 못했어요"); return false }
+                return true
             } : nil
             let shown = ToastView.show("백업에서 되살렸어요", in: self.view, undo: undo)
             self.restoreToast = changed ? shown : nil

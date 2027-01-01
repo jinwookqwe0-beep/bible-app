@@ -95,7 +95,13 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
             strip.addSubview(chapterView)
             chapterView.page.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
             chapterView.page.onActivate = { [weak self, weak chapterView] n in
-                if chapterView === self?.current { self?.toggle(n) }
+                if chapterView === self?.current { self?.activate(n) }
+            }
+            chapterView.page.onMark = { [weak self, weak chapterView] n, kind in
+                if chapterView === self?.current { self?.openMark(n, kind) }
+            }
+            chapterView.page.lineText = { [weak self, weak chapterView] n in
+                chapterView?.chapter.flatMap { self?.store?.line(Ref($0.book, $0.chapter, n)) }
             }
             chapterView.onFingerScroll = { [weak self] view, from, to in self?.fingerScrolled(view, from, to) }
             chapterView.onStopped = { [weak self] view in
@@ -176,6 +182,7 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        placeToasts()       // 띠가 새로 떠도 여기로 온다
         let safe = view.safeAreaInsets, size = view.bounds.size
         pager.frame = view.bounds
         memo.frame = view.bounds
@@ -746,6 +753,13 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
         }
     }
 
+    // 본문 보기 중에는 초점이 본문에 있어 나가기 동작이 여기로 온다
+    override func accessibilityPerformEscape() -> Bool {
+        guard memos.isWriting else { return false }
+        memo.close()
+        return true
+    }
+
     // MARK: 누르기
 
     @objc private func tapped(_ g: UITapGestureRecognizer) {
@@ -770,6 +784,22 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
             closePainted()
         case nil: break
         }
+        updateChrome()
+    }
+
+    /// VoiceOver로 절을 켤 때도 누름과 같은 검사를 한다(쓰는 창이 있으면 받지 않는다)
+    private func activate(_ n: Int) {
+        if lineEditor.isOpen {
+            lineEditor.finish()
+            return
+        }
+        if !memos.isWriting { toggle(n) }
+    }
+
+    private func openMark(_ n: Int, _ kind: MarkKind) {
+        guard !lineEditor.isOpen, !memos.isWriting else { return }
+        if kind == .line { showLine(n) } else { openMemo(at: n) }
+        closePainted()
         updateChrome()
     }
 
@@ -813,9 +843,18 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
             }
         }
         Motion.calm.run(fromCurrent: !wasHidden) { self.tray.transform = .identity; self.tray.alpha = 1 }
+        placeToasts()
+    }
+
+    /// 절 메뉴가 떠 있으면 되돌리기 띠를 메뉴 위 12pt로 올린다
+    private func placeToasts() {
+        let usual = view.bounds.height - 127        // ToastView의 제자리(가운데)
+        let above = tray.isHidden || !tray.isUserInteractionEnabled ? usual : tray.center.y - tray.bounds.height / 2 - 12 - 25
+        for case let toast as ToastView in view.subviews { toast.center.y = min(usual, above) }
     }
 
     private func hideTray() {
+        defer { placeToasts() }
         updateChrome()
         guard !tray.isHidden else { return }
         tray.isUserInteractionEnabled = false
@@ -847,7 +886,7 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
         if erase {
             clearSelection()
             ToastView.show(lines.isEmpty ? "칠을 지웠어요" : "칠과 한 줄을 지웠어요", in: view) { [weak self, lines] in
-                self?.change { try $0.unerase(chosen, lines: lines) }
+                self?.change { try $0.unerase(chosen, lines: lines) } ?? false
             }
         } else {
             showPainted(chosen, new)
@@ -855,8 +894,10 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
         }
     }
 
-    private func change(_ body: (Store) throws -> Void) {
-        do { try model.write(body) } catch { showNote("저장하지 못했어요") }
+    @discardableResult
+    private func change(_ body: (Store) throws -> Void) -> Bool {
+        do { try model.write(body) } catch { showNote("저장하지 못했어요"); return false }
+        return true
     }
 
     private func placePainted() {
@@ -903,8 +944,7 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
     /// 이번에 새로 칠한 절만 지운다
     private func undoPaint() {
         let new = paintedNew
-        closePainted()
-        change { try $0.erase(new) }
+        if change({ try $0.erase(new) }) { closePainted() }      // 실패하면 띠를 남겨 다시 누를 수 있게
     }
 
     // MARK: 한 줄
@@ -946,7 +986,7 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
 
     private func lineGone(_ ref: Ref, _ old: String) {
         lineToastRef = ref
-        lineToast = ToastView.show("한 줄을 지웠어요", in: view) { [weak self] in self?.change { try $0.restoreLine(ref, old) } }
+        lineToast = ToastView.show("한 줄을 지웠어요", in: view) { [weak self] in self?.change { try $0.restoreLine(ref, old) } ?? false }
     }
 
     /// 자판이 올라오면 쓰는 절의 마지막 줄이 칸에 가리지 않을 만큼만 올린다. 다 쓴 뒤 도로 내리지 않는다.
@@ -1018,7 +1058,7 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
     private func half(_ on: Bool) {
         if on {
             let refs = memos.refs.filter { $0.book == chapter.book && $0.chapter == chapter.chapter }
-            halfReturn = scroll.contentOffset.y
+            if halfReturn == nil { halfReturn = scroll.contentOffset.y }      // 돌아가는 중에 다시 눌러도 처음 자리를 지킨다
             page.selected = Set(refs.map(\.verse))
             page.redraw(fading: Motion.brisk.duration)
             current.underline.update(page)
@@ -1032,6 +1072,7 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
             page.redraw(fading: Motion.brisk.duration)
             current.underline.update(page)
             Motion.calm.run({ self.current.setOffset(back) }, done: { _ in
+                guard !self.memo.isHalf else { return }      // 그사이 다시 본문 보기가 되었다
                 self.current.trim()
                 self.halfReturn = nil
                 self.saveVerse()
@@ -1048,7 +1089,8 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
 
     @objc private func resigning() {
         memos.save()
-        lineEditor.finish()
+        // 다 비운 채로 뒤로 가면 저장도 닫기도 하지 않는다(그대로 앱이 죽어도 옛 한 줄이 남게)
+        if !VerseActions.cleanLine(lineEditor.field.text ?? "").isEmpty { lineEditor.finish() }
         saveVerse()
     }
 }

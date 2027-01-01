@@ -616,6 +616,21 @@ final class UITests: XCTestCase {
         resume.tap()
         emptyAndUndo(app, "tab")
         XCTAssertTrue(memoRow(app).waitForExistence(timeout: 10), "되돌렸는데 메모가 없음")
+
+        // 창의 머리를 아래로 끌면 저장하고 닫힌다
+        memoRow(app).tap()
+        XCTAssertTrue(resume.waitForExistence(timeout: 10), "메모 창이 안 뜸")
+        resume.tap()
+        let text = app.textViews["메모"]
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "쓰는 칸이 없음")
+        sleep(2)
+        text.typeText(" 끌어 닫기")
+        let head = app.buttons["완료"].frame.midY
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        origin.withOffset(CGVector(dx: app.frame.width / 2, dy: head))
+            .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: app.frame.width / 2, dy: app.frame.height - 60)))
+        XCTAssertTrue(text.waitForNonExistence(timeout: 10), "끌어도 안 닫힘")
+        XCTAssertTrue(memoRow(app).waitForExistence(timeout: 10) && memoRow(app).label.contains("끌어 닫기"), "끌어 닫은 글이 없음")
     }
 
     func testEmptiedMemoCanBeUndoneInBible() {
@@ -634,5 +649,49 @@ final class UITests: XCTestCase {
         emptyAndUndo(app, "bible")
         app.buttons["메모"].tap()
         XCTAssertTrue(memoRow(app).waitForExistence(timeout: 10), "되돌렸는데 메모가 없음")
+    }
+
+    /// 한 줄을 다 비운 채 앱이 뒤로 가고 그대로 꺼져도 옛 한 줄은 남는다
+    func testEmptyLineSurvivesBackgroundAndKill() {
+        var app = launch(["-demo", "idle", "-store", "ui-line"])
+        var verse = verses(app, "3절 ")
+        XCTAssertTrue(verse.waitForExistence(timeout: 90), "본문이 안 뜸")
+        sleep(3)
+        verse.tap()
+        let paint = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "칠하기")).firstMatch
+        XCTAssertTrue(paint.waitForExistence(timeout: 10), "절 메뉴가 안 뜸")
+        paint.tap()
+        let add = app.buttons["한 줄 붙이기"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10), "칠한 뒤 띠가 없음")
+        add.tap()
+        var field = app.textFields["한 줄"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "한 줄 칸이 없음")
+        sleep(2)
+        field.typeText("옛 한 줄\n")
+        sleep(2)
+        verse.tap()
+        let edit = app.buttons["한 줄 고치기"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10), "고치기가 없음")
+        edit.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "한 줄 칸이 안 열림")
+        sleep(2)
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8))
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "돌아오니 칸이 닫힘")
+        shot("ui-line-emptied-back")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.terminate()
+        app = launch(["-demo", "idle", "-store", "ui-line", "-keep", "1"])
+        verse = verses(app, "3절 ")
+        XCTAssertTrue(verse.waitForExistence(timeout: 90), "다시 켠 뒤 본문이 안 뜸")
+        sleep(3)
+        verse.tap()
+        let kept = app.buttons["한 줄 고치기"]
+        XCTAssertTrue(kept.waitForExistence(timeout: 10), "옛 한 줄이 없음")
+        XCTAssertEqual(kept.value as? String, "옛 한 줄")
+        shot("ui-line-kept")
     }
 }

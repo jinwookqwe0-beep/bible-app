@@ -3,6 +3,18 @@ import UIKit
 private final class VerseElement: UIAccessibilityElement {
     var activate: (() -> Void)?
     override func accessibilityActivate() -> Bool { activate?(); return activate != nil }
+
+    // 칠·한 줄·메모는 읽는 순간의 것을 묻는다
+    var state: (() -> String?)?
+    var actions: (() -> [UIAccessibilityCustomAction])?
+    override var accessibilityValue: String? {
+        get { state?() }
+        set {}
+    }
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+        get { actions?() }
+        set {}
+    }
 }
 
 /// 긴 장을 나눠 그리는 띠 하나. 누르기는 받지 않는다(PageView가 받는다).
@@ -48,6 +60,8 @@ final class PageView: UIView {
     var highlighted: Set<Int> = []
     var selected: Set<Int> = [] { didSet { updateAccessibility() } }
     var onActivate: ((Int) -> Void)?
+    var onMark: ((Int, MarkKind) -> Void)?
+    var lineText: ((Int) -> String?)?
     private var strips: [Int: StripView] = [:]
     private var visible = CGRect.zero
     private(set) var maxStrips = 0             // 시연에서 센다
@@ -303,9 +317,23 @@ final class PageView: UIView {
             element.accessibilityLabel = "\(n)절 \(verse.text)"
             element.accessibilityTraits = selected.contains(n) ? [.button, .selected] : .button
             element.accessibilityFrameInContainerSpace = spans.map {
-                CGRect(x: Self.side + CGFloat($0.x0), y: baseline($0.line) - 24, width: CGFloat($0.x1 - $0.x0), height: 34)
+                CGRect(x: Self.side + CGFloat($0.x0), y: baseline($0.line) - 24 * zoom, width: CGFloat($0.x1 - $0.x0), height: 34 * zoom)
             }.reduce(.null) { $0.union($1) }
             element.activate = { [weak self] in self?.onActivate?(n) }
+            element.state = { [weak self] in
+                guard let self else { return nil }
+                var parts: [String] = []
+                if highlighted.contains(n) { parts.append("칠함") }
+                if let line = lineText?(n) { parts.append("한 줄: \(line)") }
+                if marks[n]?.contains(.memo) == true { parts.append("메모 있음") }
+                return parts.isEmpty ? nil : parts.joined(separator: ", ")
+            }
+            element.actions = { [weak self] in
+                [(MarkKind.line, "한 줄 보기"), (MarkKind.memo, "메모 열기")].compactMap { kind, name in
+                    guard self?.marks[n]?.contains(kind) == true else { return nil }
+                    return UIAccessibilityCustomAction(name: name) { _ in self?.onMark?(n, kind); return true }
+                }
+            }
             return element
         }
         accessibilityElements = elements

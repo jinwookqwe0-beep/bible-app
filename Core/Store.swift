@@ -53,7 +53,7 @@ final class Store {
         return next?.timeIntervalSince(now) ?? 86400
     }
 
-    init(folder: URL, clock: @escaping () -> Date = Date.init, calendar: Calendar = .current) throws {
+    init(folder: URL, clock: @escaping () -> Date = Date.init, calendar: Calendar = .autoupdatingCurrent) throws {
         self.folder = folder; self.clock = clock; self.calendar = calendar
         do {
             for d in [folder, copies] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
@@ -447,11 +447,21 @@ final class Store {
     @discardableResult
     func setRead(_ c: ChapterRef, _ read: Bool) throws -> ReadUndo { try setReads([c: read]) }
 
-    /// "14장까지 모두 읽음으로": 그 권의 1장부터
+    /// "14장까지 모두 읽음으로": 그 권의 1장부터. 지난 것을 몰아 적는 길이라 오늘 몫은 다시 셈한다
+    /// (누르기 전에 읽은 오늘 몫은 남기고, 모자란 만큼 누른 뒤의 안 읽은 장으로 채운다).
     @discardableResult
     func readThrough(_ c: ChapterRef) throws -> ReadUndo {
         guard c.isValid else { return ReadUndo(reads: [:], today: records.today) }
-        return try setReads(Dictionary(uniqueKeysWithValues: (1...c.chapter).map { (ChapterRef(c.book, $0), true) }))
+        let unread = (1...c.chapter).map { ChapterRef(c.book, $0) }.filter { !isRead($0) }
+        let undo = ReadUndo(reads: Dictionary(uniqueKeysWithValues: unread.map { ($0, false) }), today: records.today)
+        if unread.isEmpty { return undo }
+        let done = todayList().filter { isRead($0) }
+        let list = done + firstUnread(max(0, perDay - done.count), excluding: Set(done).union(unread))
+        try change { r in
+            mark(Dictionary(uniqueKeysWithValues: unread.map { ($0, true) }), in: &r)
+            r.today = dayPlan(list, in: r)
+        }
+        return undo
     }
 
     /// 읽은 곳 고치기(처음 켰을 때도): 고른 장까지 읽음, 뒤는 안 읽음. nil이면 모두 안 읽음. 오늘 몫은 다시 셈한다.

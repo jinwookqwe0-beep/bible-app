@@ -38,10 +38,7 @@ final class ChipMenu: NSObject, UIContextMenuInteractionDelegate {
             return
         }
         guard let before else { return }
-        ToastView.show(action.done, in: host) { [model, weak host] in
-            do { try model.write { try $0.undo(before) } }
-            catch { if let host { ToastView.show("저장하지 못했어요", in: host) } }
-        }
+        offerUndo(action.done, before, in: host)
     }
 
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
@@ -51,6 +48,19 @@ final class ChipMenu: NSObject, UIContextMenuInteractionDelegate {
             UIMenu(children: (self?.actions(chapter) ?? []).map { action in
                 UIAction(title: action.title) { _ in self?.perform(action, on: chapter) }
             })
+        }
+    }
+
+    /// 되돌리기가 저장에 실패하면 같은 되돌리기를 붙인 띠를 다시 띄운다(안내도 단추도 남게)
+    private func offerUndo(_ text: String, _ before: Store.ReadUndo, in host: UIView) {
+        ToastView.show(text, in: host) { [weak self, weak host] in
+            guard let self, let host else { return false }
+            do { try self.model.write { try $0.undo(before) } }
+            catch {
+                self.offerUndo("저장하지 못했어요", before, in: host)
+                return false
+            }
+            return true
         }
     }
 }

@@ -138,8 +138,10 @@ final class PlanController: UIViewController {
         }
     }
 
+    private static let closed = "기록을 열지 못했어요"
+
     private func fillCount() {
-        readCount.text = "\(PlanLayout.number(drawn?.total ?? 0))장 읽음"
+        readCount.text = model.store == nil ? Self.closed : "\(PlanLayout.number(drawn?.total ?? 0))장 읽음"
         if isViewLoaded && view.bounds.width > 0 { layoutHeadLabels() }
     }
 
@@ -154,6 +156,8 @@ final class PlanController: UIViewController {
     /// 안 보이는 동안에는 다시 그리지 않는다(들어올 때 앞 상태에서 움직인다)
     @objc private func changed() {
         refreshDue()
+        // 못 열었던 기록을 다시 열었으면 통째로 다시 그린다
+        if readCount.text == Self.closed && model.store != nil && drawn != nil { return redraw() }
         guard shown, drawn != nil else { return }
         work?.cancel()
         let newDay = drawnDay != model.store?.todayKey ?? ""

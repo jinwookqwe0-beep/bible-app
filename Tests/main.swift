@@ -1144,6 +1144,34 @@ do {
     check(gone.isEmpty && s.line(v) == nil && s.highlighted.contains(v), "먼저 지운 한 줄은 칠을 되돌려도 안 살아남")
 }
 
+// MARK: "…까지 모두 읽음으로"를 누른 날의 오늘 몫
+do {
+    set(hour: 12, day: 1)
+    let s = open("through")
+    func c(_ n: Int) -> ChapterRef { ChapterRef(1, n) }
+    must { try s.correctPosition(through: c(11)) }
+    let before = s.today()
+    check(before.chapters == [c(12)] && !before.doneToday, "오늘은 12장")
+    let undo = must { try s.readThrough(c(20)) }
+    check(s.today().chapters == [c(21)] && !s.today().doneToday, "안 읽고 20장까지 → 오늘은 21장, 안 끝남")
+    must { try s.undo(undo) }
+    check(s.today() == before && s.readCount == 11, "되돌리면 누르기 전과 같음")
+    tick(); must { try s.setRead(c(12), true); try s.readThrough(c(20)) }
+    check(s.today().chapters == [c(12)] && s.today().doneToday, "12장을 읽은 뒤 20장까지 → 끝남 그대로")
+
+    let two = open("through2")
+    must { try two.correctPosition(through: c(11)); try two.setPerDay(2); try two.setRead(c(12), true); try two.readThrough(c(20)) }
+    check(two.today().chapters == [c(12), c(21)] && two.today().unread == [c(21)], "하루 2장에 하나 읽고 → 읽은 것과 21장")
+}
+
+// MARK: 찾기: 장은 있고 절이 없다
+do {
+    let t = must { try Scripture(data: fakeBible()) }
+    let r = Query.search("창 1:99", in: t)
+    check(r.place == .outOfRange(book: 1) && r.shortChapter == ChapterRef(1, 1) && r.lastVerse == 20, "없는 절: 그 장의 절 수")
+    check(Query.search("창 99", in: t).shortChapter == nil && Query.search("창 1:99", in: nil).shortChapter == nil, "없는 장과 본문 없음")
+}
+
 // MARK: 시간 재기
 if CommandLine.arguments.contains("--perf") {
     func ms(_ name: String, _ body: () -> Void) {

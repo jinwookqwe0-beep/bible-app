@@ -19,6 +19,7 @@ final class Demo {
     private var keyboard: CGRect?
     private var keyboardHides = 0
     private var seed: Data?             // 백업 장면에서 두 쪽이 같이 가진 기록
+    private var records: URL?
 
     /// 시연용 앱: 지어낸 본문, 임시 폴더와 설정, 멈춘 시계(2027년 3월 13일 토요일 오전 9:41, 한국 시간)
     static func launch(scene: String, window: UIWindow) {
@@ -33,6 +34,18 @@ final class Demo {
         if !keep { defaults.removePersistentDomain(forName: "bible.demo") }
         let textFolder = tmp.appendingPathComponent("demo-text-\(UUID().uuidString)")
         let clock = DemoClock(now)
+        // 기록을 못 열었거나 사본만 남은 장면: 11장까지 읽은 씨앗 기록을 두고, 본 자리에는 새 판 파일이나 사본만
+        if scene.hasPrefix("closed") || scene == "copy-restored" {
+            let seed = records.appendingPathExtension("seed")
+            try? FileManager.default.removeItem(at: seed)
+            try? (try? Store(folder: seed, clock: { clock.now }, calendar: seoul))?.correctPosition(through: ChapterRef(1, 11))
+            try? FileManager.default.createDirectory(at: records, withIntermediateDirectories: true)
+            if scene == "copy-restored" {
+                try? FileManager.default.copyItem(at: seed.appendingPathComponent("copies"), to: records.appendingPathComponent("copies"))
+            } else {
+                try? Data("{\"version\":99}".utf8).write(to: records.appendingPathComponent("records.json"))
+            }
+        }
         let model = AppModel(records: records, text: textFolder, defaults: defaults, clock: { clock.now }, calendar: seoul)
         if !keep { model.lastPlace = ChapterRef(8, 1) }
         // 빈 폴더로 켜므로 처음 화면이 다 가린다. 처음 화면 장면만 그대로 둔다.
@@ -50,7 +63,9 @@ final class Demo {
         }
         let root = RootController(model: model)
         window.rootViewController = scene == "parts" ? PartsController() : root
-        Demo(scene: scene, model: model, root: root, clock: clock).start()
+        let demo = Demo(scene: scene, model: model, root: root, clock: clock)
+        demo.records = records
+        demo.start()
     }
 
     private init(scene: String, model: AppModel, root: RootController, clock: DemoClock) {
@@ -77,7 +92,7 @@ final class Demo {
                 if scene == "open-early" { root.openText(ChapterRef(8, 1), verse: 15) }     // 본문을 읽기 전에
                 await waitForText()
                 let stays = ["parts", "tab-plan", "tab-memo", "sheet", "sheet-push", "missing-home", "open-early"]
-                let covered = ["first", "settings-menu", "info", "backup", "restore", "differ"].contains { scene.hasPrefix($0) }
+                let covered = ["first", "closed", "copy", "settings-menu", "info", "backup", "restore", "differ"].contains { scene.hasPrefix($0) }
                 if !covered && !stays.contains(scene) && !scene.hasPrefix("home") && !scene.hasPrefix("memos") { root.select(.bible) }
                 await wait(Double(Launch.value("-delay") ?? "") ?? 1.5)
                 await run()
@@ -149,10 +164,31 @@ final class Demo {
         } + [reader.scroll.contentOffset]
     }
 
+    /// 기록을 못 열었을 때와 사본에서 되살렸을 때의 글
+    private func closedRecords() async {
+        if scene == "copy-restored" {
+            guard case .restoredMissing? = model.store?.status else { return check(false, "사본에서 못 살림") }
+            return check(model.store?.readCount == 11, "살린 기록이 다름")
+        }
+        check(model.store == nil, "새 판 파일이 열림")
+        if scene == "closed-memo" {
+            root.select(.memo)
+            await wait(1)
+        }
+        if scene == "closed-again", let records {
+            let good = records.appendingPathExtension("seed").appendingPathComponent("records.json")
+            try? Data(contentsOf: good).write(to: records.appendingPathComponent("records.json"))
+            NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+            await wait(1)
+            check(model.store?.readCount == 11, "다시 열지 못함")
+        }
+    }
+
     // MARK: 장면
 
     private func run() async {
         check(Theme.fontsLoaded, "마루 부리를 못 읽음")
+        if scene.hasPrefix("closed") || scene == "copy-restored" { return await closedRecords() }
         check(model.store != nil, "기록 폴더를 못 엶")
         if scene.hasPrefix("home") || scene == "missing-home" { return await home() }
         if scene.hasPrefix("find") || scene.hasPrefix("missing-find") { return await finding() }
@@ -431,6 +467,19 @@ final class Demo {
         await wait(0.9)
         check(UIPasteboard.general.string == verses.joined(separator: " ") + "\n룻기 1:9–10", "복사한 글")
         check(reader.selection.isEmpty && toast() != nil && !root.barHidden, "복사 뒤 모양")
+        // 띠가 남은 채 절을 고르면 띠가 메뉴 위 12pt로 올라간다
+        await press(verse: 9)
+        if let toast = toast() {
+            reader.view.layoutIfNeeded()
+            check(abs(reader.tray.frame.minY - 12 - toast.frame.maxY) <= 1, "띠가 메뉴에 겹침 \(toast.frame) \(reader.tray.frame)")
+        } else {
+            check(false, "띠가 벌써 사라짐")
+        }
+        // 보이는 단추는 32pt, 누르는 자리는 44pt
+        let close = reader.tray.closeButton
+        check(close.point(inside: CGPoint(x: -5, y: 16), with: nil) && !close.point(inside: CGPoint(x: -7, y: 16), with: nil), "닫기 누르는 자리")
+        press(close)
+        await wait(0.9)
     }
 
     private func paintUndo() async {

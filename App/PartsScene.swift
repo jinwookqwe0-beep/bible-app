@@ -76,7 +76,7 @@ final class PartsController: UIViewController {
             let host = UIView()
             put(host, CGRect(x: 0, y: y + CGFloat(i) * 58, width: width, height: 152))
             host.isUserInteractionEnabled = false
-            ToastView.show(text, in: host, stays: true, undo: undo ? {} : nil)
+            ToastView.show(text, in: host, stays: true, undo: undo ? { true } : nil)
         }
     }
 }

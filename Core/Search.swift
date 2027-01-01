@@ -11,6 +11,8 @@ struct SearchResult {
     var place: Place?
     var verses: [Ref] = []
     var needsText = false      // 낱말인데 본문 파일이 없다
+    var shortChapter: ChapterRef?      // 장은 있는데 친 절이 없다(place는 outOfRange)
+    var lastVerse = 0                  // 그 장의 마지막 절
 }
 
 /// 발췌 한 줄. marks는 찾은 글이 놓인 글자 자리(Character 수).
@@ -111,6 +113,12 @@ extension Query {
         // 숫자가 있으면 자리("ㄹㄱ 2"도), 첫소리만 쳤으면 권, 나머지는 낱말
         if q.contains(where: \.isNumber), let place = Query.place(q, in: text) {
             result.place = place
+            // 절만 빼고 다시 읽어 장이 있으면, 없는 것은 절이다
+            if case .outOfRange = place, let text,
+               case .chapter(let c)? = Query.place(q, in: nil), let found = text.chapter(c) {
+                result.shortChapter = c
+                result.lastVerse = found.verses.map(\.number).max() ?? 0
+            }
             return result
         }
         if name.contains(where: { "ㄱ"..."ㅎ" ~= $0 }), name.allSatisfy({ ("ㄱ"..."ㅎ" ~= $0) || $0.isNumber }) {

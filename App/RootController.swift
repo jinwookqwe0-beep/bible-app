@@ -70,6 +70,7 @@ final class RootController: UIViewController {
         plan.onBook = { [weak self] in self?.openSearch(book: $0) }
         plan.onSettings = { [weak self] in self?.openSettings() }
         NotificationCenter.default.addObserver(self, selector: #selector(dropStaleUndo), name: .modelChanged, object: model)
+        model.onReopen = { [weak self] in self?.tellStoreProblem() }
         // 기록이 하나도 없는 첫 실행에만. 그 밖에는 지난 때를 적어 두어 나중에도 안 나온다.
         if model.startedAt == nil {
             if model.store?.status == .firstRun {
@@ -134,10 +135,15 @@ final class RootController: UIViewController {
         super.viewDidAppear(animated)
         guard !toldStoreProblem else { return }
         toldStoreProblem = true
+        tellStoreProblem()
+    }
+
+    private func tellStoreProblem() {
         let text: String
         switch model.store?.status {
         case nil: text = ReaderController.noStore
         case .restoredBroken?: text = "기록 파일이 깨져 있어 사본에서 되살렸어요. 최근에 한 것이 빠졌을 수 있어요. 깨진 파일은 따로 남겼어요."
+        case .restoredMissing?: text = "기록 파일이 없어 사본에서 되살렸어요. 최근에 한 것이 빠졌을 수 있어요."
         case .lost(let kept)?: text = "기록을 되살리지 못해 빈 상태로 시작해요." + (kept == nil ? "" : " 깨진 파일은 따로 남겼어요.")
         default: return
         }
@@ -313,7 +319,8 @@ final class RootController: UIViewController {
             guard let self, fix, let undo else { return }
             ToastView.show("읽은 곳을 바꿨어요", in: self.view) { [weak self] in
                 do { try self?.model.write { try $0.undo(undo) } }
-                catch { self?.showNote("저장하지 못했어요") }
+                catch { self?.showNote("저장하지 못했어요"); return false }
+                return true
             }
         }
     }

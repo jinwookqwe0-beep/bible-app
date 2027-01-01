@@ -17,7 +17,7 @@ final class SegmentsView: UIControl {
         ShadowView.lift(thumb, radius: 15, color: Theme.segmentOn, dy: 1, blur: 4, strength: 0.1, near: 0)
         addSubview(thumb)
         for (i, item) in items.enumerated() {
-            let b = UIButton(type: .custom)
+            let b = WideButton(type: .custom)
             b.setTitle(item, for: .normal)
             b.setTitleColor(Theme.ink, for: .normal)
             b.addAction(UIAction { [weak self] _ in
@@ -57,6 +57,10 @@ final class SegmentsView: UIControl {
     private func place() {
         thumb.frame = CGRect(x: 3 + CGFloat(selectedIndex) * cell, y: 3, width: cell, height: bounds.height - 6)
         thumb.layoutIfNeeded()
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.insetBy(dx: 0, dy: min(0, (bounds.height - 44) / 2)).contains(point)
     }
 
     override func layoutSubviews() {

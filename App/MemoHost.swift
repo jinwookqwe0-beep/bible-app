@@ -8,6 +8,7 @@ final class MemoHost: NSObject, UITextViewDelegate {
     private unowned let host: UIView          // 창과 띠를 올리는 곳
     private var draft: MemoDraft?             // 쓰는 창이 열려 있을 때만
     private var saveWork: DispatchWorkItem?
+    private var dirtySince: CFTimeInterval?   // 저장 안 한 첫 글자를 친 때
     private(set) var sheet: SheetView?        // 쓴 메모 보기, 여럿 목록
 
     var onChange: (() -> Void)?               // 떠 있는 것이 생기거나 없어짐
@@ -60,18 +61,21 @@ final class MemoHost: NSObject, UITextViewDelegate {
         onChange?()
     }
 
-    /// 쓰는 대로 저장하되 잠깐 모아서
+    /// 0.5초 쉬면 저장한다. 쉬지 않고 쳐도 첫 글자에서 2초가 지나면 저장한다.
     func textViewDidChange(_ textView: UITextView) {
         saveWork?.cancel()
+        let now = CACurrentMediaTime(), since = dirtySince ?? now
+        dirtySince = since
         let work = DispatchWorkItem { [weak self] in self?.save() }
         saveWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, min(0.5, since + 2 - now)), execute: work)
     }
 
     /// 실패하면 안내를 띄우고 false. 창이 닫힌 뒤(draft == nil)에는 아무것도 안 한다.
     @discardableResult
     func save(closing: Bool = false) -> Bool {
         saveWork?.cancel()
+        dirtySince = nil
         guard draft != nil, store != nil else { return true }
         do {
             try model.write { store in
@@ -102,6 +106,7 @@ final class MemoHost: NSObject, UITextViewDelegate {
     func handOff() -> (draft: MemoDraft, text: String, range: NSRange)? {
         guard draft != nil, save(), let draft else { return nil }
         saveWork?.cancel()
+        dirtySince = nil
         self.draft = nil        // 두 곳이 같은 메모를 쓰지 않게
         return (draft, overlay.textView.text ?? "", overlay.textView.selectedRange)
     }
@@ -176,18 +181,21 @@ final class MemoHost: NSObject, UITextViewDelegate {
 
     private func trash(_ id: String) {
         saveWork?.cancel()
+        dirtySince = nil
         draft = nil
         sheet?.close()
         setDeleted(id, true)
     }
 
-    private func setDeleted(_ id: String, _ deleted: Bool) {
+    @discardableResult
+    private func setDeleted(_ id: String, _ deleted: Bool) -> Bool {
         do { try model.write { try $0.setMemo(id, deleted: deleted) } }
-        catch { onFail?("저장하지 못했어요"); return }
+        catch { onFail?("저장하지 못했어요"); return false }
         if deleted { offerUndo(id) }
+        return true
     }
 
     private func offerUndo(_ id: String) {
-        ToastView.show("메모를 지웠어요", in: host) { [weak self] in self?.setDeleted(id, false) }
+        ToastView.show("메모를 지웠어요", in: host) { [weak self] in self?.setDeleted(id, false) ?? false }
     }
 }

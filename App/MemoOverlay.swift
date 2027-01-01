@@ -32,9 +32,9 @@ final class MemoOverlay: UIView {
     private let sheet = UIView()
     private let header = UIView()
     private let titleLabel = UILabel()
-    let doneButton = UIButton(type: .system)
-    let bodyButton = UIButton(type: .system)     // "본문 보기" / "넓게 쓰기"
-    let moreButton = UIButton(type: .system)     // 성경 글 "모두 보기" / "접기"
+    let doneButton = WideButton(type: .system)
+    let bodyButton = WideButton(type: .system)     // "본문 보기" / "넓게 쓰기"
+    let moreButton = WideButton(type: .system)     // 성경 글 "모두 보기" / "접기"
     private let quoteScroll = UIScrollView()
     let textView: UITextView = MemoTextView()
     let card = UIView()                 // 본문에서 떠올라 창의 성경 글 칸이 된다. 처음부터 끝까지 이 뷰 하나
@@ -125,6 +125,10 @@ final class MemoOverlay: UIView {
             // 자판이 올라와도 쓰는 칸이 가리지 않는다
             textView.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
         ])
+        addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(drag(_:))))
+        let outside = UITapGestureRecognizer(target: self, action: #selector(close))
+        outside.cancelsTouchesInView = false
+        addGestureRecognizer(outside)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -343,7 +347,47 @@ final class MemoOverlay: UIView {
         textView.resignFirstResponder()
     }
 
-    func close() {
+    // MARK: 닫는 다른 길. 모두 "완료"와 같이 close()로 저장한다
+
+    /// 끌기는 창의 머리 부분(글 칸 위)에서 아래로, 누르기는 어두운 바깥만(본문 보기의 바깥은 본문)
+    override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        guard gesture.view === self else { return super.gestureRecognizerShouldBegin(gesture) }
+        let at = gesture.location(in: self)
+        guard let pan = gesture as? UIPanGestureRecognizer else { return isOpen && !isHalf && at.y < sheet.frame.minY }
+        let v = pan.velocity(in: self)
+        guard isOpen, v.y > abs(v.x), at.y >= sheet.frame.minY, at.y < textView.convert(textView.bounds, to: self).minY else { return false }
+        // 펼친 성경 글이 맨 위가 아니면 글부터 올린다
+        return !(quoteScroll.contentOffset.y > 0 && quoteScroll.bounds.contains(pan.location(in: quoteScroll)))
+    }
+
+    @objc private func drag(_ pan: UIPanGestureRecognizer) {
+        let y = max(0, pan.translation(in: self).y), height = sheet.bounds.height
+        switch pan.state {
+        case .changed:
+            sheet.transform = CGAffineTransform(translationX: 0, y: y)
+            card.transform = sheet.transform
+            if !isHalf { dim.alpha = 0.28 * (1 - y / height) }
+        case .ended, .cancelled:
+            // 놓는 기준은 SheetView와 같다
+            if pan.state == .ended && (y > height * 0.3 || pan.velocity(in: self).y > 800) { close() }
+            if isOpen {          // 덜 끌었거나 저장에 실패하면 제자리로
+                Motion.sheet.run {
+                    self.sheet.transform = .identity
+                    self.card.transform = .identity
+                    if !self.isHalf { self.dim.alpha = 0.28 }
+                }
+            }
+        default: break
+        }
+    }
+
+    override func accessibilityPerformEscape() -> Bool {
+        guard isOpen else { return false }
+        close()
+        return true
+    }
+
+    @objc func close() {
         guard isOpen, onClose?() != false else { return }      // 저장에 실패하면 글을 남긴 채 열어 둔다
         isOpen = false
         isUserInteractionEnabled = false        // 닫히는 중에도 본문이 눌리게

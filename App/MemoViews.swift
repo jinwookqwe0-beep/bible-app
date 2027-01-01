@@ -11,7 +11,7 @@ private func paragraph(_ lineHeight: CGFloat, font: UIFont, color: UIColor, gap:
 
 /// 쓴 메모 다시 보기(시안 memo_view): 창의 속. 메모 탭에서도 같은 것을 쓴다.
 final class MemoReadView: UIView {
-    let openButton = UIButton(type: .system), closeButton = UIButton(type: .system)
+    let openButton = WideButton(type: .system), closeButton = WideButton(type: .system)
     let editButton: LongButton
     let trashButton = RoundButton(.trash, label: "지우기", radius: 22, iconSize: 20)
     private let title = UILabel(), quote = UILabel(), text = UILabel(), date = UILabel()
