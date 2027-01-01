@@ -14,6 +14,7 @@ final class RootController: UIViewController {
     private(set) var sheet: SheetView?
     private(set) var find: FindView?
     private(set) var findSeconds = 0.0      // 고르기 창을 만드는 데 걸린 시간(시연)
+    private(set) var findParts = ""
     /// 장 칸 길게 누르기: 고르기 창 안의 띠와 통독 화면의 띠
     private(set) lazy var pickerMenu = ChipMenu(model: model) { [weak self] in self?.find }
     private lazy var planMenu = ChipMenu(model: model) { [weak self] in self?.view }
@@ -218,8 +219,12 @@ final class RootController: UIViewController {
         guard find == nil || sheet?.isOpen != true else { return }     // 두 번 눌러도 창 하나
         let start = CFAbsoluteTimeGetCurrent()
         reader.holdPlace()
+        let held = CFAbsoluteTimeGetCurrent()
         let content = FindView(model: model, menu: pickerMenu, book: book)
+        let made = CFAbsoluteTimeGetCurrent()
         let sheet = SheetView.present(content, in: view)
+        findParts = String(format: "붙잡기 %.0f, 만들기 %.0f, 올리기 %.0f", (held - start) * 1000, (made - held) * 1000,
+                           (CFAbsoluteTimeGetCurrent() - made) * 1000)
         content.onPick = { [weak self] chapter, verse, fromTop in
             guard let self else { return }
             // 지금 열린 바로 그 장을 다시 고르면 창만 닫는다(통독/자유와 스크롤 자리 그대로)

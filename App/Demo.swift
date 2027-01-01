@@ -852,7 +852,7 @@ final class Demo {
         root.openSearch()
         await wait(1.2)
         guard let find = root.find else { check(false, "창이 안 열림"); return nil }
-        notes.append(String(format: "고르기 창 만들기 %.1fms (%@ms)", root.findSeconds * 1000, find.buildNote))
+        notes.append(String(format: "고르기 창 만들기 %.1fms (%@ms; %@ms)", root.findSeconds * 1000, root.findParts, find.buildNote))
         return find
     }
 

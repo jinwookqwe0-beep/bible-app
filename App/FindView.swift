@@ -323,18 +323,44 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         move(to: nil, offset: pick.collapse(book, viewport: viewport))
     }
 
+    /// 남은 움직임이 새 움직임에 겹치면 누른 줄이 밀렸다 돌아온다. 보이는 자리에 멈춰 놓고 새로 간다.
+    private func freeze() {
+        guard moving != 0 else { return }
+        for view in [list] + content.subviews {
+            guard let shown = view.layer.presentation() else { continue }
+            let frame = shown.frame, offset = shown.bounds.minY, alpha = CGFloat(shown.opacity)
+            view.layer.removeAllAnimations()
+            if view === list {
+                list.contentOffset.y = offset
+            } else {
+                view.frame = frame
+                view.alpha = alpha
+            }
+        }
+    }
+
+    /// 접히다가 남은 칸을 치운다
+    private func dropStaleGrids() {
+        for case let grid as ChipGrid in content.subviews where grids[grid.book] !== grid { grid.removeFromSuperview() }
+    }
+
     private func move(to next: Int?, offset: Double) {
         buildRows()
+        freeze()
         let old = openBook
-        let leaving = old == next ? nil : old.flatMap { grids.removeValue(forKey: $0) }
+        if old != next, let old { grids[old] = nil }
         var entering: ChipGrid?
         if let next, next != old {
-            let grid = makeGrid(next, offset: offset)
-            let row = rows[next - 1]
-            let shown = moving == 0 ? row.frame : row.layer.presentation()?.frame ?? row.frame
-            grid.frame = CGRect(x: 0, y: shown.maxY, width: bounds.width, height: 0)
-            grid.alpha = 0
-            entering = grid
+            // 접히던 권을 다시 누르면 보이던 칸을 이어서 편다
+            if let back = content.subviews.compactMap({ $0 as? ChipGrid }).first(where: { $0.book == next }) {
+                grids[next] = back
+                entering = back
+            } else {
+                let grid = makeGrid(next, offset: offset)
+                grid.frame = CGRect(x: 0, y: rows[next - 1].frame.maxY, width: bounds.width, height: 0)
+                grid.alpha = 0
+                entering = grid
+            }
         }
         openBook = next
         generation += 1
@@ -343,8 +369,8 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         sticky.isHidden = true
         let height = CGFloat(pick.height(open: next))
         let done = { [weak self] in
-            leaving?.removeFromSuperview()
             guard let self, mine == self.generation else { return }
+            self.dropStaleGrids()
             self.moving = 0
             self.content.frame.size.height = height
             self.list.contentSize.height = height
@@ -352,9 +378,9 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         }
         let changes = {
             self.place()
-            if let old, let leaving {
-                leaving.frame = self.gridFrame(old, open: next)
-                leaving.alpha = 0
+            for case let grid as ChipGrid in self.content.subviews where self.grids[grid.book] !== grid {
+                grid.frame = self.gridFrame(grid.book, open: next)
+                grid.alpha = 0
             }
             self.list.contentOffset.y = CGFloat(offset)
         }
@@ -367,9 +393,10 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
             }, completion: { _ in done() })
             return
         }
+        let from = entering?.alpha ?? 0
         Motion.calm.run(changes) { _ in done() }
-        if let entering {       // 장 칸은 0.15 지점부터 옅게 나타난다
-            entering.alpha = 0
+        if let entering {       // 장 칸은 0.15 지점부터 옅게 나타난다(이어서 펴는 칸은 지금 진하기부터)
+            entering.alpha = from
             UIView.animate(springDuration: Motion.calm.duration, bounce: 0, initialSpringVelocity: 0, delay: 0.04,
                            options: .allowUserInteraction) { entering.alpha = 1 }
         }
@@ -384,6 +411,7 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         sticky.isHidden = true
         Motion.calm.run({ self.list.contentOffset.y = CGFloat(offset) }, done: { [weak self] _ in
             guard let self, mine == self.generation else { return }
+            self.dropStaleGrids()
             self.moving = 0
             self.settle()
         })
@@ -830,7 +858,8 @@ final class BookRow: UIControl {
 /// 펼친 권의 장 칸. 높이가 줄면 잘려서 접힌다.
 final class ChipGrid: UIView {
     private(set) var tiles: [ChapterTile] = []
-    private let book: Int, layout: PickLayout, width: CGFloat
+    fileprivate let book: Int
+    private let layout: PickLayout, width: CGFloat
     private let model: AppModel, menu: ChipMenu
     private let onTap: (ChapterRef) -> Void
     private var made: Set<Int> = []

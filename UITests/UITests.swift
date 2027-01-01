@@ -178,6 +178,8 @@ final class UITests: XCTestCase {
     func testNumberKeysStay() {
         let app = launch(["-demo", "idle"])
         let field = openFind(app)
+        field.tap()
+        sleep(1)
         field.typeText("룻 ")
         let more = app.keyboards.keys["more"].exists ? app.keyboards.keys["more"] : app.keyboards.keys["numbers"]
         more.tap()
