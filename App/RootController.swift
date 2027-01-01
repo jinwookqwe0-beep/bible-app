@@ -5,6 +5,7 @@ final class RootController: UIViewController {
     let model: AppModel
     let reader: ReaderController
     let bar = TabBarView(frame: .zero)
+    let plan: PlanController
     private let screens: [UIViewController]
     private let note = BubbleView(frame: .zero)
     private(set) var currentTab = Tab.plan
@@ -15,7 +16,8 @@ final class RootController: UIViewController {
     init(model: AppModel) {
         self.model = model
         reader = ReaderController(model: model)
-        screens = [TitleController("통독"), reader, TitleController("메모")]
+        plan = PlanController(model: model)
+        screens = [plan, reader, TitleController("메모")]
         super.init(nibName: nil, bundle: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -42,6 +44,16 @@ final class RootController: UIViewController {
         reader.onText = { [weak self] in self?.openSettings() }
         reader.onPlan = { [weak self] in self?.select(.plan) }
         reader.onFinished = { [weak self] in self?.showPlanFromLeft() }
+        plan.onRead = { [weak self] in self?.openText($0, plan: true) }
+        plan.onBook = { [weak self] _ in self?.openSearch() }
+        plan.onSettings = { [weak self] in self?.openSettings() }
+    }
+
+    /// 본문을 여는 길은 이것 하나: 통독 단추와 오늘 장 칸(plan), 고르기·찾기·메모의 "본문 열기"(자유).
+    func openText(_ chapter: ChapterRef, verse: Int? = nil, plan: Bool = false) {
+        reader.open(chapter, verse: verse, mode: plan ? .plan : .free)
+        if !plan { model.remember(chapter) }
+        select(.bible)
     }
 
     override func viewIsAppearing(_ animated: Bool) {
@@ -88,8 +100,13 @@ final class RootController: UIViewController {
 
     func select(_ next: Tab) {
         note.isHidden = true
-        guard next != currentTab else { return }
+        guard next != currentTab else {
+            if next == .plan { plan.goToday() }
+            return
+        }
         if currentTab == .bible { leaveReader() }
+        if currentTab == .plan { plan.didHide() }
+        if next == .plan { plan.willShow(.tab) }
         for screen in screens {      // 밀고 들어오는 중에 눌러도 화면이 밀린 채 남지 않게
             screen.view.layer.removeAllAnimations()
             screen.view.transform = .identity
@@ -112,7 +129,7 @@ final class RootController: UIViewController {
     private func showPlanFromLeft() {
         guard currentTab == .bible else { return }
         if Theme.reduceMotion { return select(.plan) }
-        let plan: UIView = screens[Tab.plan.rawValue].view, reading: UIView = screens[Tab.bible.rawValue].view
+        let incoming: UIView = plan.view, reading: UIView = screens[Tab.bible.rawValue].view
         let width = view.bounds.width
         currentTab = .plan
         // 시안 shove: 숨어 있던 막대는 아래에서 올라오지 않고 통독 화면과 함께 옆에서 들어온다
@@ -120,14 +137,15 @@ final class RootController: UIViewController {
         bar.select(.plan, animated: !carried)
         UIView.performWithoutAnimation { setBarHidden(false) }
         if carried { bar.transform = CGAffineTransform(translationX: -width, y: 0) }
-        plan.transform = CGAffineTransform(translationX: -width, y: 0)
-        plan.isHidden = false
+        incoming.transform = CGAffineTransform(translationX: -width, y: 0)
+        incoming.isHidden = false
+        plan.willShow(.slide)
         Motion.calm.run(fromCurrent: false, {
-            plan.transform = .identity
+            incoming.transform = .identity
             self.bar.transform = .identity
             reading.transform = CGAffineTransform(translationX: width, y: 0)
         }, done: { _ in
-            plan.transform = .identity
+            incoming.transform = .identity
             reading.transform = .identity
             reading.isHidden = self.currentTab != .bible
             self.reader.releaseEnd()
@@ -179,7 +197,7 @@ final class RootController: UIViewController {
     }
 }
 
-/// 통독, 메모 탭: 이번 묶음에서는 제목만
+/// 메모 탭: 아직은 제목만
 final class TitleController: UIViewController {
     private let label: UILabel
 

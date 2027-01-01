@@ -29,7 +29,38 @@ final class AppModel {
         self.defaults = defaults
         do { store = try Store(folder: records, clock: clock, calendar: calendar) }     // 못 열면 저장하지 않는다(빈 상태로 덮어쓰지 않게)
         catch { storeProblem = "\(error)" }
+        day = store?.todayKey ?? ""
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkDay() }
+        }
+        waitForNextDay()
     }
+
+    // MARK: 하루 넘김(새벽 4시)
+
+    private var day = ""
+    private var dayTimer: Timer?
+
+    /// 날짜가 바뀌었으면 화면들에 알린다. 앞으로 올 때와, 켜 둔 채 4시를 넘길 때.
+    func checkDay() {
+        guard let store else { return }
+        if store.todayKey != day {
+            day = store.todayKey
+            changed()
+        }
+        waitForNextDay()
+    }
+
+    private func waitForNextDay() {
+        dayTimer?.invalidate()
+        guard let store else { return }
+        dayTimer = Timer.scheduledTimer(withTimeInterval: store.secondsToNextDay + 1, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkDay() }
+        }
+    }
+
+    /// 자유롭게 연 장을 최근 본 곳 맨 앞에(10개까지)
+    func remember(_ c: ChapterRef) { recent = Array(([c] + recent.filter { $0 != c }).prefix(10)) }
 
     /// 보통으로 켠 앱. 기록 자리는 앞 판과 같다.
     static func standard() -> AppModel {

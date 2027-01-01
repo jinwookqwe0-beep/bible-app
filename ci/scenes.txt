@@ -105,3 +105,26 @@
 4 shot  memo-flow      -                       memo-flow
 4 shot  memo-extract   04-메모-뺀-뒤-본문      memo-extract
 4 shot  memo-quote     -                       memo-quote
+5 shot  home           01-첫화면                  home
+5 shot  home-rule      -                       home-rule
+5 shot  home-before    01-첫화면-읽기전              home-before
+5 shot  home-dark      01-첫화면-어둡게              home-dark   -theme dark
+5 shot  home-done      01-첫화면-다읽은날             home-done
+5 shot  home-long      01-첫화면-긴책               home-long
+5 shot  home-two       01-첫화면-두권에걸친날           home-two
+5 shot  home-one       01-하루1장-읽기전             home-one
+5 shot  home-one-dark  01-하루1장-읽기전-어둡게         home-one-dark -theme dark
+5 shot  home-one-done  01-하루1장-다읽은뒤            home-one-done
+5 shot  home-one-big   06-큰글자-첫화면              home-one-big -scale 1.35
+5 shot  home-three     -                       home-three
+5 shot  home-split     -                       home-split
+5 shot  home-all       -                       home-all
+5 shot  home-next      -                       home-next
+5 shot  home-day       -                       home-day
+5 shot  missing-home   -                       missing-home
+5 shot  home-flow      -                       home-flow
+5 shot  home-row       -                       home-row
+5 shot  home-settings  -                       home-settings
+5 shot  open-early     -                       open-early
+5 video home-tab-video -                       home-tab    -delay 3
+5 video home-one-video -                       home-one-video -delay 3

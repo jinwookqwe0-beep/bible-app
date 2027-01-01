@@ -1,5 +1,11 @@
 import UIKit
 
+/// 시연의 멈춘 시계. 기록을 만드는 동안에만 옮긴다.
+final class DemoClock: @unchecked Sendable {
+    var now: Date
+    init(_ now: Date) { self.now = now }
+}
+
 /// 맥 시험 빌드에서 스스로 도는 시연. 화면 좌표를 진짜 누르기와 같은 함수에 넘기고,
 /// 통과/실패를 Documents/result-<이름>.txt에 남긴다.
 @MainActor
@@ -7,6 +13,7 @@ final class Demo {
     private let scene: String
     private let model: AppModel
     private let root: RootController
+    private let clock: DemoClock
     private var reader: ReaderController { root.reader }
     private var failures: [String] = []
     private var keyboard: CGRect?
@@ -23,21 +30,24 @@ final class Demo {
         let defaults = UserDefaults(suiteName: "bible.demo")!
         if !keep { defaults.removePersistentDomain(forName: "bible.demo") }
         let textFolder = tmp.appendingPathComponent("demo-text-\(UUID().uuidString)")
-        let model = AppModel(records: records, text: textFolder, defaults: defaults, clock: { now }, calendar: seoul)
+        let clock = DemoClock(now)
+        let model = AppModel(records: records, text: textFolder, defaults: defaults, clock: { clock.now }, calendar: seoul)
         if !keep { model.lastPlace = ChapterRef(8, 1) }
         let library = model.library
         model.loadText {
             if scene == "loading" { Thread.sleep(forTimeInterval: 6) }
+            if scene == "open-early" { Thread.sleep(forTimeInterval: 3) }
             if scene.hasPrefix("missing") || scene == "install-good" { return }
             try? FileManager.default.createDirectory(at: library.folder, withIntermediateDirectories: true)
             try? (scene.hasPrefix("invalid") ? Data("{".utf8) : DemoText.data()).write(to: library.file)
         }
         let root = RootController(model: model)
         window.rootViewController = scene == "parts" ? PartsController() : root
-        Demo(scene: scene, model: model, root: root).start()
+        Demo(scene: scene, model: model, root: root, clock: clock).start()
     }
 
-    private init(scene: String, model: AppModel, root: RootController) {
+    private init(scene: String, model: AppModel, root: RootController, clock: DemoClock) {
+        self.clock = clock
         self.scene = scene
         self.model = model
         self.root = root
@@ -57,8 +67,10 @@ final class Demo {
             if scene == "loading" {
                 await loading()
             } else {
+                if scene == "open-early" { root.openText(ChapterRef(8, 1), verse: 15) }     // 본문을 읽기 전에
                 await waitForText()
-                if !["parts", "tab-plan", "tab-memo", "sheet", "sheet-push"].contains(scene) { root.select(.bible) }
+                let stays = ["parts", "tab-plan", "tab-memo", "sheet", "sheet-push", "missing-home", "open-early"]
+                if !stays.contains(scene) && !scene.hasPrefix("home") { root.select(.bible) }
                 await wait(Double(Launch.value("-delay") ?? "") ?? 1.5)
                 await run()
             }
@@ -134,6 +146,8 @@ final class Demo {
     private func run() async {
         check(Theme.fontsLoaded, "마루 부리를 못 읽음")
         check(model.store != nil, "기록 폴더를 못 엶")
+        if scene.hasPrefix("home") || scene == "missing-home" { return await home() }
+        if scene == "open-early" { return await openEarly() }
         switch scene {
         case "parts", "idle", "read", "tab-plan": break
         case "tab-memo": press(root.bar, label: "메모"); await wait(0.6); check(root.currentTab == .memo, "메모 탭이 안 열림")
@@ -572,8 +586,8 @@ final class Demo {
         do {
             try model.write { store in
                 if count > 1 {
-                    try store.addMemo(verses, "따르겠다는 말보다 떠나지 않겠다는 말이 먼저다.")
-                    try store.addMemo([Ref(8, 1, 10)], "이름을 부르는 순간 이미 떠나온 사람이다.")
+                    try at(2, 11) { _ = try store.addMemo(verses, "따르겠다는 말보다 떠나지 않겠다는 말이 먼저다.") }
+                    try at(3, 7) { _ = try store.addMemo([Ref(8, 1, 10)], "이름을 부르는 순간 이미 떠나온 사람이다.") }
                 }
                 try store.addMemo(verses, memoText)
             }
@@ -631,6 +645,196 @@ final class Demo {
         check(reader.memo.isExpanded && reader.memo.card.bounds.height > folded, "모두 보기가 안 펴짐")
         check(reader.memo.textView.isFirstResponder && reader.memo.textView.text == memoText, "쓰던 것이 바뀜")
         checkKeyboard()
+    }
+
+    // MARK: 통독 첫 화면
+
+    /// 2027년 month월 day일 21시로 옮겨 body를 하고 지금 시각으로 돌아온다
+    private func at(_ month: Int, _ day: Int, _ body: () throws -> Void) rethrows {
+        let back = clock.now
+        clock.now = model.store?.calendar.date(from: DateComponents(year: 2027, month: month, day: day, hour: 21)) ?? back
+        defer { clock.now = back }
+        try body()
+    }
+
+    /// 읽는 화면에 둔 채 기록을 만들고 통독으로 돌아온다(새 상태로 들어온 모습)
+    private func planRecords(perDay: Int, through last: ChapterRef, read: [ChapterRef] = []) async {
+        root.select(.bible)
+        do {
+            try model.write { store in
+                _ = try store.correctPosition(through: last)
+                try store.setPerDay(perDay)
+                for c in read { _ = try store.setRead(c, true) }
+            }
+        } catch { check(false, "통독 준비 실패") }
+        root.select(.plan)
+        await wait(1.2)
+    }
+
+    private var today: PlanBlock? { root.plan.todayBlocks.first }
+
+    private func checkToday(_ heading: String, _ title: String, _ button: String?) {
+        check(today?.headingText == heading && today?.titleText == title, "오늘 자리 \(today?.headingText ?? "없음") \(today?.titleText ?? "")")
+        let shown = root.plan.todayBlocks.first { $0.button != nil }?.buttonText
+        check(shown == button, "단추 \(shown ?? "없음")")
+    }
+
+    private func home() async {
+        let began = CACurrentMediaTime()
+        func ruth(_ n: Int) -> [ChapterRef] { (0..<n).map { ChapterRef(8, $0 + 1) } }
+        switch scene {
+        case "home", "home-rule", "home-dark":
+            await planRecords(perDay: 4, through: ChapterRef(7, 21), read: ruth(1))
+            checkToday("오늘", "룻기", "2장 읽기")
+            check(root.plan.countText == "233장 읽음", root.plan.countText)
+            check(abs(root.plan.offset - CGFloat(root.plan.drawn?.tops[5] ?? -1)) < 1, "여는 자리 \(root.plan.offset)")
+            if scene != "home-rule" { root.plan.scrollTo(book: 5) }
+        case "home-before":
+            await planRecords(perDay: 4, through: ChapterRef(7, 21))
+            checkToday("오늘", "룻기", "1장 읽기")
+            root.plan.scrollTo(book: 5)
+        case "home-done":
+            await planRecords(perDay: 4, through: ChapterRef(7, 21), read: ruth(4))
+            checkToday("오늘 다 읽었어요", "룻기", "이어서 더 읽기")
+            root.plan.scrollTo(book: 5)
+        case "home-long":
+            await planRecords(perDay: 3, through: ChapterRef(19, 61), read: [ChapterRef(19, 62)])
+            checkToday("오늘", "시편", "63편 읽기")
+            root.plan.scrollTo(book: 17)
+        case "home-two":
+            await planRecords(perDay: 4, through: ChapterRef(7, 19), read: [ChapterRef(7, 20)])
+            checkToday("오늘", "사사기", "21장 읽기")
+            check(root.plan.todayBlocks.count == 2 && root.plan.todayBlocks.last?.headingText == "오늘 이어서", "두 권")
+            root.plan.scrollTo(book: 6)
+        case "home-one", "home-one-dark", "home-one-big", "missing-home":
+            await planRecords(perDay: 1, through: ChapterRef(1, 11))
+            checkToday("오늘", "창세기 12장", "12장 읽기")
+            check(root.plan.countText == "11장 읽음" && root.plan.offset < 1, "\(root.plan.countText) \(root.plan.offset)")
+            check(today?.verseShown.isEmpty == (scene == "missing-home"), "첫 절 \(today?.verseShown ?? "")")
+        case "home-one-done":
+            await planRecords(perDay: 1, through: ChapterRef(1, 11), read: [ChapterRef(1, 12)])
+            checkToday("오늘 다 읽었어요", "창세기 12장", "이어서 13장 읽기")
+        case "home-three":
+            await planRecords(perDay: 10, through: ChapterRef(30, 8))
+            checkToday("오늘", "아모스", "9장 읽기")
+            check(root.plan.todayBlocks.count == 4, "권 \(root.plan.todayBlocks.count)")
+        case "home-split":
+            await planRecords(perDay: 1, through: ChapterRef(1, 2), read: [ChapterRef(1, 4)])
+            root.select(.bible)
+            do { try model.write { try $0.setPerDay(2) } } catch { check(false, "저장 실패") }
+            root.select(.plan)
+            await wait(1)
+            check(today?.block.range == "3, 5장", today?.block.range ?? "없음")
+        case "home-all", "home-next":
+            await planRecords(perDay: 1, through: ChapterRef(66, 21), read: [ChapterRef(66, 22)])
+            checkToday("오늘 다 읽었어요", "요한계시록 22장", nil)
+            check(root.plan.countText == "1,189장 읽음", root.plan.countText)
+            if scene == "home-next" {
+                root.select(.bible)
+                clock.now += 86400
+                model.checkDay()
+                root.select(.plan)
+                await wait(0.5)
+                check(root.plan.todayBlocks.isEmpty && root.plan.offset < 1, "다음 날 \(root.plan.offset)")
+            }
+        case "home-day":
+            await planRecords(perDay: 1, through: ChapterRef(1, 11), read: [ChapterRef(1, 12)])
+            clock.now += 86400 - 4 * 3600 - 41 * 60      // 다음 날 05:00, 통독 화면을 켜 둔 채
+            model.checkDay()
+            await wait(0.5)
+            checkToday("오늘", "창세기 13장", "13장 읽기")
+        case "home-flow", "home-one-video":
+            await homeFlow()
+        case "home-tab":
+            await homeTab()
+        case "home-row":
+            await planRecords(perDay: 1, through: ChapterRef(1, 11))
+            if let row = root.plan.bookRows[3] { press(row) } else { check(false, "레위기 줄 없음") }
+            await wait(1)
+            check(root.sheet?.isOpen == true, "권 줄을 눌러도 창이 안 열림")
+        case "home-settings":
+            root.select(.bible)
+            await wait(0.6)
+            await scrollTo(verse: 9, screenY: 200)
+            reader.saveVerse()
+            let before = model.lastVerse
+            root.select(.plan)
+            await wait(0.6)
+            root.openSettings()
+            await wait(1)
+            model.fontSize = 23
+            reader.retype()
+            await wait(0.6)
+            root.sheet?.close()
+            await wait(1)
+            root.select(.bible)
+            await wait(0.6)
+            reader.saveVerse()
+            check(before != nil && model.lastVerse == before, "읽던 절이 바뀜")
+        default:
+            check(false, "모르는 장면")
+        }
+        await wait(0.6)
+        notes.append(String(format: "통독 장면 %.1f초", CACurrentMediaTime() - began))
+    }
+
+    /// 움직임 8: 통독 단추 → 장 끝 → 읽음 → 통독이 왼쪽에서 들어와 알약이 찬다
+    private func homeFlow() async {
+        await planRecords(perDay: 1, through: ChapterRef(1, 11))
+        guard let button = today?.button else { return check(false, "단추 없음") }
+        press(button)
+        await wait(1)
+        check(root.currentTab == .bible && model.lastPlace == ChapterRef(1, 12) && model.readMode == .plan, "통독으로 안 열림")
+        check(reader.head.planTitle == "오늘 통독" && model.recent.isEmpty, "머리 \(reader.head.planTitle ?? "없음")")
+        await toEnd(602, finger: true)
+        press(end: reader.end.readButton)
+        await wait(0.45)
+        check(root.currentTab == .plan && today?.headingText == "오늘", "앞 상태로 들어오지 않음 \(today?.headingText ?? "없음")")
+        await wait(1.5)
+        checkToday("오늘 다 읽었어요", "창세기 12장", "이어서 13장 읽기")
+        check(root.plan.countText == "12장 읽음", root.plan.countText)
+        guard scene == "home-flow", let next = today?.button else { return }
+        press(next)
+        await wait(1)
+        check(model.lastPlace == ChapterRef(1, 13) && model.readMode == .plan, "이어서 읽기")
+    }
+
+    /// 움직임 5: 읽고 탭으로 돌아오면 알약이 차고 체크가 생긴다
+    private func homeTab() async {
+        await planRecords(perDay: 4, through: ChapterRef(7, 21))
+        root.plan.scrollTo(book: 5)
+        await wait(0.5)
+        let kept = root.plan.offset
+        guard let button = today?.button else { return check(false, "단추 없음") }
+        press(button)
+        await wait(0.8)
+        await toEnd(602, finger: false)
+        press(end: reader.end.readButton)
+        await wait(1.5)
+        press(root.bar, label: "통독")
+        check(today?.chips.first?.isRead == false, "들어오기 전에 바뀜")
+        await wait(1.2)
+        check(today?.chips.first?.isRead == true && today?.buttonText == "2장 읽기", "차오름 뒤 \(today?.buttonText ?? "없음")")
+        check(abs(root.plan.offset - kept) < 1, "보던 자리가 바뀜")
+    }
+
+    /// 본문을 읽기 전에 절을 열어 두기, 최근 본 곳
+    private func openEarly() async {
+        await wait(0.5)
+        if let p = reader.page.point(ofVerse: 15) {
+            let y = reader.page.convert(p, to: nil).y, want = reader.view.safeAreaInsets.top + 100
+            check(root.currentTab == .bible && abs(y - want) < 2, "15절이 y\(Int(y))")
+        } else {
+            check(false, "본문이 없음")
+        }
+        root.openText(ChapterRef(1, 1))
+        root.openText(ChapterRef(19, 23))
+        root.openText(ChapterRef(8, 1))
+        root.openText(ChapterRef(1, 2), plan: true)
+        check(model.recent == [ChapterRef(8, 1), ChapterRef(19, 23), ChapterRef(1, 1)], "최근 본 곳 \(model.recent.map(\.key))")
+        root.openText(ChapterRef(19, 23))
+        check(model.recent.first == ChapterRef(19, 23) && model.recent.count == 3 && model.readMode == .free, "같은 장은 하나")
+        await wait(0.8)
     }
 
     // MARK: 통독과 장 끝

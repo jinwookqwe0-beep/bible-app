@@ -46,6 +46,13 @@ final class Store {
         return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
     }
 
+    /// 다음 하루가 시작하는 때(새벽 4시)까지 남은 초
+    var secondsToNextDay: TimeInterval {
+        let now = clock()
+        let next = calendar.nextDate(after: now, matching: DateComponents(hour: Self.dayStartHour), matchingPolicy: .nextTime)
+        return next?.timeIntervalSince(now) ?? 86400
+    }
+
     init(folder: URL, clock: @escaping () -> Date = Date.init, calendar: Calendar = .current) throws {
         self.folder = folder; self.clock = clock; self.calendar = calendar
         do {

@@ -76,6 +76,7 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
     // 읽던 자리
     private var held: (anchor: ReadAnchor, screenY: CGFloat)?
     private var needsRestore = true       // 다시 켰을 때 한 번
+    private var wanted: Int?              // 열면서 보일 절
 
     init(model: AppModel) {
         self.model = model
@@ -153,7 +154,7 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
         }
         memos.onChange = { [weak self] in self?.updateChrome() }
         memos.onClosed = { [weak self] in self?.clearSelection() }
-        memos.onOpenBody = { [weak self] in self?.show(verse: $0) }
+        memos.onOpenBody = { [weak self] ref in self?.open(ChapterRef(ref.book, ref.chapter), verse: ref.verse) }
         memos.onFail = { [weak self] in self?.showNote($0) }
         memo.onHalf = { [weak self] in self?.half($0) }
         let center = NotificationCenter.default
@@ -220,10 +221,28 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
 
     // MARK: 장 담기
 
-    /// 다른 장을 연다. 맨 위에서.
-    func open(_ chapter: ChapterRef, mode: AppModel.ReadMode? = nil) {
+    /// 본문을 여는 함수 하나. 다른 장은 맨 위에서, 지금 장이면 읽던 자리를 두고 방식만 바꾼다.
+    /// verse가 있으면 그 절이 보이게 연다(본문을 아직 못 읽었으면 읽은 뒤에).
+    func open(_ chapter: ChapterRef, verse: Int? = nil, mode: AppModel.ReadMode? = nil) {
         putAway()
+        let same = chapter == model.lastPlace, switched = mode != nil && mode != model.readMode
         if let mode { model.readMode = mode }
+        if let verse {
+            wanted = verse
+            needsRestore = false
+            held = nil
+        } else if !same {
+            wanted = nil
+        }
+        if same {
+            guard isViewLoaded else { return }
+            if switched {           // 머리와 장 끝 단추가 달라진다
+                finishTurn()
+                rebuild()
+            }
+            place()
+            return
+        }
         model.lastPlace = chapter
         model.lastVerse = nil
         needsRestore = false
@@ -236,6 +255,14 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
         clearSelection()
         updateChrome()
         rebuild()
+    }
+
+    /// 기다리는 절이 있고 그 장이 놓여 있으면 그 자리로
+    private func place() {
+        guard let verse = wanted, current.chapter == chapter, let p = page.point(ofVerse: verse) else { return }
+        wanted = nil
+        current.setOffset(clamped(p.y - view.safeAreaInsets.top - 100))
+        saveVerse()
     }
 
     private var typeset: Typeset {
@@ -333,6 +360,7 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
             }
         }
         if track == nil { head.show(info(chapter)) }
+        place()
         // 지금 장을 먼저 보이고 옆 장은 다음 차례에
         DispatchQueue.main.async { [weak self] in self?.loadNeighbors(again: true) }
     }
@@ -966,13 +994,6 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
 
     /// 쪽지를 누름
     private func openMemo(at n: Int) { memos.open(on: refs([n])[0]) }
-
-    /// "본문 열기": 그 절이 보이게
-    private func show(verse ref: Ref) {
-        guard ref.book == chapter.book, ref.chapter == chapter.chapter, let p = page.point(ofVerse: ref.verse) else { return }
-        current.setOffset(clamped(p.y - view.safeAreaInsets.top - 100))
-        saveVerse()
-    }
 
     /// 본문 보기: 고른 첫 줄이 y134에 오게. 돌아오면 읽던 자리로.
     private func half(_ on: Bool) {

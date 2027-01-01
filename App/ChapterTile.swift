@@ -4,13 +4,14 @@ import UIKit
 final class ChapterTile: UIControl {
     let number: Int
     private let tone: Tone
+    private let unit: String            // 시편은 "편"
     private let label = UILabel()
     private let check = UIImageView()
     var isRead: Bool { didSet { style() } }
     var isHere: Bool { didSet { style() } }
 
-    init(number: Int, isRead: Bool, isHere: Bool, tone: Tone) {
-        self.number = number; self.isRead = isRead; self.isHere = isHere; self.tone = tone
+    init(number: Int, isRead: Bool, isHere: Bool, tone: Tone, unit: String = "장") {
+        self.number = number; self.isRead = isRead; self.isHere = isHere; self.tone = tone; self.unit = unit
         super.init(frame: .zero)
         layer.cornerRadius = 14
         layer.cornerCurve = .continuous
@@ -31,7 +32,7 @@ final class ChapterTile: UIControl {
         label.font = (isHere ? TextStyle.tileOn : TextStyle.tile).font(Theme.scale)
         label.textColor = Theme.ink
         check.image = Icon.check.image(size: 13, color: Theme.toneInk(tone).resolvedColor(with: traitCollection), width: 3.4)
-        accessibilityLabel = "\(number)장" + (isRead ? ", 읽음" : "")
+        accessibilityLabel = "\(number)\(unit)" + (isRead ? ", 읽음" : "")
         accessibilityTraits = isHere ? [.button, .selected] : .button
         setNeedsLayout()
     }

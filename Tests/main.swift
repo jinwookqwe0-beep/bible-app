@@ -699,6 +699,132 @@ do {
     check(apart.numbers[1].x - tight.numbers[1].x == 8, "상동은 앞 절에 붙음")
 }
 
+// MARK: 통독 첫 화면 놓기
+do {
+    func c(_ b: Int, _ n: Int) -> ChapterRef { ChapterRef(b, n) }
+    func layout(_ s: Store, _ scale: Double = 1) -> PlanLayout {
+        PlanLayout(today: s.today(), perDay: s.perDay, scale: scale, isRead: s.isRead)
+    }
+    func read(_ s: Store, _ x: ChapterRef) { tick(); must { try s.setRead(x, true) } }
+    func fresh(_ name: String, through: ChapterRef? = nil, perDay: Int = 1) -> Store {
+        set(hour: 12, day: 1)
+        let s = open(name)
+        tick(); must { try s.correctPosition(through: through) }
+        tick(); must { try s.setPerDay(perDay) }
+        return s
+    }
+
+    set(hour: 3, day: 2)
+    let clock = open("l-clock")
+    check(clock.secondsToNextDay == 3600, "새벽 3시에서 4시까지")
+    set(hour: 4, day: 2)
+    check(clock.secondsToNextDay == 86400, "4시 정각이면 다음 4시")
+
+    check(PlanLayout.pillHeight(8) == 40 && PlanLayout.pillHeight(1) == 61 && PlanLayout.pillHeight(19) == 111, "알약 높이(최소 40)")
+    check(PlanLayout.number(11) == "11" && PlanLayout.number(1005) == "1,005" && PlanLayout.number(1189) == "1,189", "읽은 장 수 글")
+    check(PlanLayout.range([5, 3], unit: "장") == "3, 5장" && PlanLayout.range([3, 4, 6], unit: "장") == "3–4, 6장"
+          && PlanLayout.range([62, 63, 64], unit: "편") == "62–64편" && PlanLayout.range([9], unit: "장") == "9장", "떨어진 몫의 범위 글")
+    let widths = PlanLayout.stripWidths(room: 335)
+    check(widths.count == 10 && abs(widths.reduce(0, +) - 335) < 0.001 && widths.allSatisfy { $0 >= 7 }, "머리 띠 열 칸")
+
+    // 하루 1장: 안 읽음 → 읽음 → 더 읽음
+    let a = fresh("l-a")
+    var l = layout(a)
+    var b = l.blocks[0]
+    check(l.blocks.count == 1 && b.book == 1 && b.y == 30 && b.height == 190, "창세기 오늘 자리 \(b.y) \(b.height)")
+    check(b.heading == "오늘" && b.title == "창세기 1장" && b.first == c(1, 1) && !b.done && b.chips.isEmpty && b.range == nil, "안 읽은 날의 글")
+    check(b.button == PlanLayout.Button(title: "1장 읽기", target: c(1, 1), quiet: false), "안 읽은 날의 단추")
+    check(l.labels[0] == PlanLayout.Label(name: "율법서", y: 10) && l.labels[1] == PlanLayout.Label(name: "역사서", y: 514.5), "묶음 이름 자리 \(l.labels[1].y)")
+    check(l.rows.count == 65 && l.rows[0] == PlanLayout.Row(book: 2, y: 238, height: 56) && l.rows[4].y == 534.5, "권 줄 자리")
+    check(l.stems.allSatisfy { $0.tone == nil } && l.total == 0, "아무것도 안 읽으면 회색 줄기")
+    check(l.openOffset(viewport: 564, scale: 1) == 0, "창세기에서 열기")
+    let before = l
+    read(a, c(1, 1))
+    l = layout(a); b = l.blocks[0]
+    check(b.heading == "오늘 다 읽었어요" && b.title == "창세기 1장" && b.done && b.height == 190, "읽은 날은 높이 그대로")
+    check(b.button == PlanLayout.Button(title: "이어서 2장 읽기", target: c(1, 2), quiet: true), "이어서 단추")
+    check(l.sameShape(as: before) && l != before && l.total == 1, "자리가 같아 움직여 바꿈")
+    read(a, c(1, 2))
+    check(layout(a).blocks[0].title == "창세기 2장" && layout(a).blocks[0].button?.title == "이어서 3장 읽기", "더 읽으면 마지막 장")
+    read(a, c(19, 23))
+    check(layout(a).blocks[0].title == "창세기 2장" && layout(a).rows.first { $0.book == 19 } != nil, "먼 장을 읽음으로 해도 제목은 그대로")
+    let big = layout(a, 1.35).blocks[0]
+    check(abs(big.height - (132 * 1.35 + 58)) < 0.001, "큰 글자 하루 1장 높이")
+
+    // next의 앞 장이 없을 때
+    let n = fresh("l-n", through: c(1, 1))
+    read(n, c(1, 2))
+    tick(); must { try n.setRead(c(1, 1), false) }
+    check(layout(n).blocks[0].title == "창세기 2장", "다음 장 앞이 없으면 오늘 몫의 마지막 장")
+
+    // 권의 끝
+    let e = fresh("l-e", through: c(1, 49))
+    read(e, c(1, 50))
+    check(layout(e).blocks[0].button?.title == "이어서 출애굽기 1장 읽기", "권의 끝")
+    read(e, c(2, 1))
+    check(layout(e).blocks[0].book == 2 && layout(e).blocks[0].title == "출애굽기 1장", "다른 권으로 자리를 옮김")
+
+    // 2장 이상, 한 권
+    let r = fresh("l-r", through: c(7, 21), perDay: 4)
+    l = layout(r); b = l.blocks[0]
+    check(b.book == 8 && b.y == 518 && b.height == 182 && b.heading == "오늘" && b.title == "룻기" && b.range == "1–4장", "룻기 몫 \(b.y) \(b.height)")
+    check(b.chips.count == 4 && b.chips[0].isHere && !b.chips[1].isHere && b.button?.title == "1장 읽기", "장 칸과 단추")
+    check(l.openOffset(viewport: 564, scale: 1) == l.tops[5] && l.tops[5] == 393.5, "두 권 앞(여호수아)에서 열기 \(l.tops[5])")
+    check(l.openOffset(viewport: 200, scale: 1) == 518 + 182 - 200, "단추가 가리면 더 올림")
+    check(l.stems.first?.tone == .ochre && l.read[0] == 50 && abs(l.stripFractions[0] - 1) < 0.001, "다 읽은 권의 줄기와 띠")
+    let four = l
+    read(r, c(8, 1))
+    b = layout(r).blocks[0]
+    check(b.chips[0].isRead && b.chips[1].isHere && b.button?.title == "2장 읽기" && layout(r).sameShape(as: four), "한 장 읽음")
+    for i in 2...4 { read(r, c(8, i)) }
+    b = layout(r).blocks[0]
+    check(b.heading == "오늘 다 읽었어요" && b.button == PlanLayout.Button(title: "이어서 더 읽기", target: c(9, 1), quiet: true)
+          && b.chips.allSatisfy { !$0.isHere } && layout(r).sameShape(as: four), "다 읽음")
+
+    // 두 권에 걸친 날
+    let t = fresh("l-t", through: c(8, 2), perDay: 4)
+    l = layout(t)
+    check(l.blocks.map(\.heading) == ["오늘", "오늘 이어서"] && l.blocks.map(\.range) == ["3–4장", "1–2장"], "두 권의 글")
+    check(l.blocks[0].button?.title == "3장 읽기" && l.blocks[1].button == nil && l.blocks[0].height == 182 && l.blocks[1].height == 120, "단추는 하나")
+    let two = l
+    read(t, c(8, 3)); read(t, c(8, 4))
+    l = layout(t)
+    check(l.blocks[0].button == nil && l.blocks[1].button?.title == "1장 읽기" && l.blocks[1].chips[0].isHere && !l.sameShape(as: two), "단추가 다음 권으로")
+
+    // 하루 10장이 오바댜 둘레에서 네 권
+    let o = fresh("l-o", through: c(30, 8), perDay: 10)
+    l = layout(o)
+    check(l.blocks.map(\.book) == [30, 31, 32, 33] && l.blocks.map(\.range) == ["9장", "1장", "1–4장", "1–4장"], "네 권에 걸친 몫")
+    check(l.blocks.filter { $0.button != nil }.map(\.book) == [30] && l.blocks[3].chips.count == 4 && l.rows.count == 62, "네 권의 단추")
+
+    // 떨어진 몫, 시편
+    let g = fresh("l-g", through: c(1, 2))
+    read(g, c(1, 4))
+    tick(); must { try g.setPerDay(2) }
+    check(layout(g).blocks[0].range == "3, 5장" && layout(g).blocks[0].chips.map(\.chapter) == [3, 5], "떨어진 몫")
+    let ps = fresh("l-ps", through: c(18, 42), perDay: 3)
+    l = layout(ps)
+    check(l.blocks[0].range == "1–3편" && l.blocks[0].button?.title == "1편 읽기", "시편은 편")
+    check(l.openOffset(viewport: 564, scale: 1) == l.tops[16], "시편: 에스더에서 열기")
+    let one = fresh("l-ps1", through: c(19, 62))
+    check(layout(one).blocks[0].title == "시편 63편" && layout(one).blocks[0].button?.title == "63편 읽기", "시편 하루 1장")
+
+    // 여는 자리(출애굽기, 요한계시록)
+    check(layout(fresh("l-ex", through: c(1, 50))).openOffset(viewport: 564, scale: 1) == 0, "출애굽기는 창세기부터")
+    let rev = fresh("l-rev", through: c(66, 21))
+    l = layout(rev)
+    check(l.openOffset(viewport: 564, scale: 1) == l.tops[63], "요한계시록: 요한3서에서 열기")
+
+    // 1,189장을 다 읽은 그날과 다음 날
+    read(rev, c(66, 22))
+    l = layout(rev); b = l.blocks[0]
+    check(b.done && b.title == "요한계시록 22장" && b.button == nil && b.height == PlanLayout.oneButtonTop(1) && l.total == 1189, "다 읽은 그날")
+    set(hour: 12, day: 2)
+    l = layout(rev)
+    check(l.blocks.isEmpty && l.rows.count == 66 && l.openOffset(viewport: 564, scale: 1) == 0, "다음 날은 오늘 자리 없음")
+    check(l.stems.allSatisfy { $0.tone != nil } && l.stripFractions.allSatisfy { $0 == 1 }, "다 찬 줄기")
+}
+
 // MARK: 진짜 본문 (바깥 경로)
 let realPath = ProcessInfo.processInfo.environment["BIBLE_JSON"]
 if let path = realPath {
