@@ -1015,6 +1015,10 @@ final class Demo {
             guard let find = await openFind() else { return }
             await typed(find, "룻 1:16")
             check(find.items == [.verse(Ref(8, 1, 16)), .chapter(ChapterRef(8, 1), fromTop: true)], "절 카드")
+            check(find.field.returnKeyType == .go, "자리를 치면 이동")
+            await typed(find, "룻 1:16절")        // 한글 뒤에서는 키가 그대로
+            check(find.field.returnKeyType == .go, "한글 뒤에도 이동")
+            await typed(find, "룻 1:16")
         case "find-chapter":
             guard let find = await openFind() else { return }
             await typed(find, "룻 1")
@@ -1023,6 +1027,7 @@ final class Demo {
             guard let find = await openFind() else { return }
             await typed(find, "룻 9")
             check(find.items == [.message("그 자리를 찾지 못했어요", ["룻기는 4장까지 있어요"])], "없는 자리")
+            check(find.field.returnKeyType == .search, "없는 자리는 검색")
         case "find-none":
             guard let find = await openFind() else { return }
             await typed(find, "아가페")

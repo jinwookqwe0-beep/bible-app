@@ -433,9 +433,24 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         typed()
     }
 
+    // 자리를 쳤으면 "이동", 아니면 "검색". 한글 바로 뒤에서는 바꾸지 않는다(조합이 끊긴다).
+    private func setReturnKey(_ text: String) {
+        if let last = text.unicodeScalars.last?.value,
+           (0x1100...0x11FF).contains(last) || (0x3131...0x318E).contains(last) || (0xAC00...0xD7A3).contains(last) { return }
+        let key: UIReturnKeyType
+        switch Query.place(Query.normalize(text), in: model.scripture) {
+        case .verse?, .chapter?: key = .go
+        default: key = .search
+        }
+        guard key != field.returnKeyType else { return }
+        field.returnKeyType = key
+        field.reloadInputViews()
+    }
+
     @objc private func typed() {
         let text = field.text ?? ""
         clear.isHidden = text.isEmpty
+        setReturnKey(text)
         asked += 1
         pending?.cancel()
         if Query.bookName(text).isEmpty { return show([], query: "") }      // 고르기 목록으로(보던 자리 그대로)
@@ -747,7 +762,7 @@ final class BookRow: UIControl {
         count.center = CGPoint(x: w - 48 - count.bounds.width / 2, y: y + 0.5)
         chevron.bounds.size = chevron.image?.size ?? .zero
         chevron.center = CGPoint(x: w - 29, y: y)
-        line.frame = CGRect(x: 48, y: bounds.height - 0.5, width: w - 68, height: 1)
+        line.frame = CGRect(x: 48, y: bounds.height - 1, width: w - 68, height: 1)     // 줄 안에 두어야 목록 맨 위에 새지 않는다
         line.alpha = isOpen || isLast ? 0 : 1
     }
 }
