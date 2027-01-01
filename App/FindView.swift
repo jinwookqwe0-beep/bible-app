@@ -19,9 +19,7 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
 
     private let model: AppModel
     private let menu: ChipMenu
-    private let fromBook: Int?              // 통독의 권 줄로 열었으면 그 권
     private let zoom: CGFloat
-    private let pick: PickLayout
 
     // 머리
     private let pill = UIView()
@@ -33,17 +31,14 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
     private(set) var recentButtons: [PressButton] = []
 
     // 고르기 목록
-    private let area = UIView()
-    let list = DragScroll()
-    private let content = BookContent()
-    private(set) var rows: [BookRow] = []
-    private(set) var grids: [Int: ChipGrid] = [:]
-    private(set) var openBook: Int?
-    private let sticky = StickyBook()
+    let books: BookList
     private let fade = CAGradientLayer()
-    private var built = false
-    private var moving = 0                  // 움직이는 중인 펼치기의 번호(0이면 멈춤)
-    private var generation = 0
+    // 시연이 보는 것
+    var list: DragScroll { books.list }
+    var rows: [BookRow] { books.rows }
+    var grids: [Int: ChipGrid] { books.grids }
+    var openBook: Int? { books.openBook }
+    var gridSeconds: (first: Double, total: Double) { books.gridSeconds }
 
     // 찾기
     let table = UITableView(frame: .zero, style: .plain)
@@ -54,18 +49,20 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
 
     private(set) var chosen = false
     // 시연이 결과 파일에 적는 시간(초)
-    private(set) var gridSeconds: (first: Double, total: Double) = (0, 0)
     private(set) var openSeconds = 0.0
     private(set) var buildNote = ""
     private(set) var searchSeconds = 0.0
 
+    /// book: 통독의 권 줄로 열었으면 그 권
     init(model: AppModel, menu: ChipMenu, book: Int? = nil) {
         self.model = model
         self.menu = menu
-        fromBook = book
-        let scale = Theme.scale
-        zoom = scale
-        pick = PickLayout(scale: Double(scale))
+        zoom = Theme.scale
+        let begun = CFAbsoluteTimeGetCurrent()
+        let opening = book ?? model.lastPlace.book
+        books = BookList(start: (opening, opening == model.lastPlace.book ? model.lastPlace.chapter : nil),
+                         isRead: { model.store?.isRead($0) ?? false }, here: { model.lastPlace }, menu: menu)
+        let listed = CFAbsoluteTimeGetCurrent() - begun
         recentLabel = TextStyle.small.label("최근", color: Theme.sub)
         super.init(frame: .zero)
         backgroundColor = Theme.bg
@@ -74,7 +71,7 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         marks.append(CFAbsoluteTimeGetCurrent())
         makeLists()
         marks.append(CFAbsoluteTimeGetCurrent())
-        buildNote = String(format: "머리 %.0f, 목록 %.0f", (marks[1] - marks[0]) * 1000, (marks[2] - marks[1]) * 1000)
+        buildNote = String(format: "머리 %.0f, 목록 %.0f", (marks[1] - marks[0]) * 1000, (listed + marks[2] - marks[1]) * 1000)
         NotificationCenter.default.addObserver(self, selector: #selector(changed), name: .modelChanged, object: model)
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: FindView, _: UITraitCollection) in
             self.colors()
@@ -82,12 +79,6 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         colors()
     }
     required init?(coder: NSCoder) { fatalError() }
-
-    private func isRead(_ c: ChapterRef) -> Bool { model.store?.isRead(c) ?? false }
-
-    private func readCount(_ book: Int) -> Int {
-        (1...Canon.books[book - 1].chapters).reduce(0) { $0 + (isRead(ChapterRef(book, $1)) ? 1 : 0) }
-    }
 
     // MARK: 놓기
 
@@ -120,7 +111,10 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
             self?.onClose?()
         }, for: .touchUpInside)
         // 건너뛰기라서 이미 고른 쪽을 다시 눌러도 간다
-        segments.addAction(UIAction { [weak self] _ in self?.jump() }, for: .primaryActionTriggered)
+        segments.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.books.jump(new: self.segments.selectedIndex == 1)
+        }, for: .primaryActionTriggered)
         [pill, glass, field, clear, close, segments, recentLabel].forEach(addSubview)
 
         for c in model.recent where c != model.lastPlace {
@@ -137,24 +131,9 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
     }
 
     private func makeLists() {
-        list.contentInsetAdjustmentBehavior = .never
-        list.showsVerticalScrollIndicator = false
-        list.alwaysBounceVertical = true
-        list.delegate = self
-        list.addSubview(content)
-        area.clipsToBounds = true
-        area.addSubview(list)
-        sticky.isHidden = true
-        sticky.onTap = { [weak self] in self?.collapse() }
-        area.addSubview(sticky)
-        insertSubview(area, at: 0)
-
-        for book in 1...66 {
-            let row = BookRow(book: book, read: readCount(book), later: true)
-            row.addAction(UIAction { [weak self] _ in self?.toggle(book) }, for: .touchUpInside)
-            content.addSubview(row)
-            rows.append(row)
-        }
+        books.onChoose = { [weak self] in self?.choose($0) }
+        books.onSettle = { [weak self] in self?.segments.select($0 >= 40 ? 1 : 0, notify: false) }
+        insertSubview(books, at: 0)
 
         table.isHidden = true
         table.backgroundColor = Theme.bg
@@ -212,235 +191,14 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         recentLabel.isHidden = shown == 0 || !table.isHidden
 
         let top: CGFloat = shown == 0 ? 128 : 180
-        area.frame = CGRect(x: 0, y: top, width: w, height: max(0, bounds.height - top))
-        list.frame = area.bounds
-        list.contentInset.bottom = 74
-        if moving == 0 { content.frame = CGRect(x: 0, y: 0, width: w, height: CGFloat(pick.height(open: openBook))) }
+        books.frame = CGRect(x: 0, y: top, width: w, height: max(0, bounds.height - top))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         fade.frame = CGRect(x: 0, y: bounds.height - 74, width: w, height: 74)
         CATransaction.commit()
         fade.isHidden = !table.isHidden
-        if !built && w > 0 && area.bounds.height > 74 {
-            built = true
-            let start = CFAbsoluteTimeGetCurrent()
-            openAtStart()
-            buildNote += String(format: ", 놓기 %.0f", (CFAbsoluteTimeGetCurrent() - start) * 1000)
-        }
-    }
-
-    /// 목록의 맨 위에서 y800까지
-    private var viewport: Double { Double(area.bounds.height) - 74 }
-
-    /// 여는 자리: 지금 권이 펼쳐지고 두 권 앞이 맨 위
-    private func openAtStart() {
-        let book = fromBook ?? model.lastPlace.book
-        let chapter = book == model.lastPlace.book ? model.lastPlace.chapter : nil
-        let offset: Double
-        if Canon.books[book - 1].chapters == 1 {
-            offset = pick.clamp(pick.top(max(1, book - 2), open: nil), open: nil, viewport: viewport)
-        } else {
-            openBook = book
-            offset = pick.openOffset(book: book, chapter: chapter, viewport: viewport)
-            makeGrid(book, offset: offset)
-        }
-        place()
-        content.frame.size.height = CGFloat(pick.height(open: openBook))
-        list.contentSize = content.frame.size
-        list.contentOffset.y = CGFloat(offset)
-        let seen = CGRect(x: 0, y: CGFloat(offset), width: bounds.width, height: area.bounds.height)
-        buildRows { $0.frame.intersects(seen) }
-        settle()
-        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.sheet.duration) { [weak self] in self?.buildRows() }
-    }
-
-    // 만들자마자 놓는다. 펼치는 움직임 안에서 처음 놓이면 속이 왼쪽 위에서 날아온다.
-    private func buildRows(_ wanted: (BookRow) -> Bool = { _ in true }) {
-        UIView.performWithoutAnimation {
-            for row in rows where wanted(row) {
-                row.build()
-                row.layoutIfNeeded()
-            }
-        }
-    }
-
-    /// 지금 펼친 권대로 줄과 칸을 놓는다
-    private func place() {
-        let h = CGFloat(pick.rowHeight), w = bounds.width
-        for (i, row) in rows.enumerated() {
-            row.frame = CGRect(x: 0, y: CGFloat(pick.top(i + 1, open: openBook)), width: w, height: h)
-            row.setOpen(openBook == i + 1)
-            row.layoutIfNeeded()
-        }
-        if let book = openBook, let grid = grids[book] {
-            grid.frame = gridFrame(book, open: openBook)
-            grid.alpha = 1
-        }
-    }
-
-    private func gridFrame(_ book: Int, open: Int?) -> CGRect {
-        CGRect(x: 0, y: CGFloat(pick.top(book, open: open) + pick.rowHeight), width: bounds.width,
-               height: open == book ? CGFloat(pick.gridHeight(book)) : 0)
-    }
-
-    @discardableResult
-    private func makeGrid(_ book: Int, offset: Double) -> ChipGrid {
-        grids[book]?.removeFromSuperview()
-        // 보이는 줄부터 만들고 나머지는 다음 차례에
         let start = CFAbsoluteTimeGetCurrent()
-        let grid = ChipGrid(book: book, width: bounds.width, layout: pick, model: model, menu: menu) { [weak self] in self?.choose($0) }
-        let step = pick.tileHeight + PickLayout.gap
-        let firstRow = Int((offset - pick.top(book, open: book) - pick.rowHeight) / step)
-        grid.build(rows: max(0, firstRow - 1)..<max(0, firstRow) + Int(viewport / step) + 3)
-        let first = CFAbsoluteTimeGetCurrent() - start
-        gridSeconds = (first, first)
-        content.addSubview(grid)
-        grids[book] = grid
-        DispatchQueue.main.async { [weak self, weak grid] in
-            let start = CFAbsoluteTimeGetCurrent()
-            grid?.buildAll()
-            self?.gridSeconds.total = first + CFAbsoluteTimeGetCurrent() - start
-        }
-        return grid
-    }
-
-    // MARK: 펼치고 접기
-
-    func toggle(_ book: Int) {
-        if Canon.books[book - 1].chapters == 1 { return choose(ChapterRef(book, 1)) }
-        let row = rows[book - 1]
-        // 움직이는 중이면 화면에 보이는 자리에서 잰다
-        let rowLayer = moving == 0 ? row.layer : row.layer.presentation() ?? row.layer
-        let listLayer = moving == 0 ? list.layer : list.layer.presentation() ?? list.layer
-        let shownY = rowLayer.frame.minY - listLayer.bounds.minY
-        let next = pick.toggle(book, open: openBook, screenY: Double(shownY), viewport: viewport)
-        move(to: next.open, offset: next.offset)
-    }
-
-    /// 붙은 이름을 누름
-    func collapse() {
-        guard let book = openBook else { return }
-        move(to: nil, offset: pick.collapse(book, viewport: viewport))
-    }
-
-    /// 남은 움직임이 새 움직임에 겹치면 누른 줄이 밀렸다 돌아온다. 보이는 자리에 멈춰 놓고 새로 간다.
-    private func freeze() {
-        guard moving != 0 else { return }
-        for view in [list] + content.subviews {
-            guard let shown = view.layer.presentation() else { continue }
-            let frame = shown.frame, offset = shown.bounds.minY, alpha = CGFloat(shown.opacity)
-            view.layer.removeAllAnimations()
-            if view === list {
-                list.contentOffset.y = offset
-            } else {
-                view.frame = frame
-                view.alpha = alpha
-            }
-        }
-    }
-
-    /// 접히다가 남은 칸을 치운다
-    private func dropStaleGrids() {
-        for case let grid as ChipGrid in content.subviews where grids[grid.book] !== grid { grid.removeFromSuperview() }
-    }
-
-    private func move(to next: Int?, offset: Double) {
-        buildRows()
-        freeze()
-        let old = openBook
-        if old != next, let old { grids[old] = nil }
-        var entering: ChipGrid?
-        if let next, next != old {
-            // 접히던 권을 다시 누르면 보이던 칸을 이어서 편다
-            if let back = content.subviews.compactMap({ $0 as? ChipGrid }).first(where: { $0.book == next }) {
-                grids[next] = back
-                entering = back
-            } else {
-                let grid = makeGrid(next, offset: offset)
-                grid.frame = CGRect(x: 0, y: rows[next - 1].frame.maxY, width: bounds.width, height: 0)
-                grid.alpha = 0
-                entering = grid
-            }
-        }
-        openBook = next
-        generation += 1
-        let mine = generation
-        moving = mine
-        sticky.isHidden = true
-        let height = CGFloat(pick.height(open: next))
-        let done = { [weak self] in
-            guard let self, mine == self.generation else { return }
-            self.dropStaleGrids()
-            self.moving = 0
-            self.content.frame.size.height = height
-            self.list.contentSize.height = height
-            self.settle()
-        }
-        let changes = {
-            self.place()
-            for case let grid as ChipGrid in self.content.subviews where self.grids[grid.book] !== grid {
-                grid.frame = self.gridFrame(grid.book, open: next)
-                grid.alpha = 0
-            }
-            self.list.contentOffset.y = CGFloat(offset)
-        }
-        // 움직이는 동안은 둘 중 긴 쪽만큼
-        content.frame.size.height = max(height, content.frame.height)
-        list.contentSize.height = content.frame.height
-        if Theme.reduceMotion {
-            UIView.transition(with: area, duration: 0.15, options: [.transitionCrossDissolve, .allowUserInteraction], animations: {
-                changes()
-            }, completion: { _ in done() })
-            return
-        }
-        let from = entering?.alpha ?? 0
-        Motion.calm.run(changes) { _ in done() }
-        if let entering {       // 장 칸은 0.15 지점부터 옅게 나타난다(이어서 펴는 칸은 지금 진하기부터)
-            entering.alpha = from
-            UIView.animate(springDuration: Motion.calm.duration, bounce: 0, initialSpringVelocity: 0, delay: 0.04,
-                           options: .allowUserInteraction) { entering.alpha = 1 }
-        }
-    }
-
-    private func jump() {
-        buildRows()
-        let offset = pick.jump(new: segments.selectedIndex == 1, open: openBook, viewport: viewport)
-        generation += 1
-        let mine = generation
-        moving = mine
-        sticky.isHidden = true
-        Motion.calm.run({ self.list.contentOffset.y = CGFloat(offset) }, done: { [weak self] _ in
-            guard let self, mine == self.generation else { return }
-            self.dropStaleGrids()
-            self.moving = 0
-            self.settle()
-        })
-    }
-
-    /// 멈춘 자리에 맞춰 붙는 이름과 구약/신약
-    private func settle() {
-        guard moving == 0 else { return }
-        let offset = Double(list.contentOffset.y)
-        segments.select(pick.book(at: offset + 1, open: openBook) >= 40 ? 1 : 0, notify: false)
-        guard let book = openBook, let y = pick.stuckY(open: openBook, offset: offset) else {
-            sticky.isHidden = true
-            return
-        }
-        if sticky.row?.book != book { sticky.show(BookRow(book: book, read: readCount(book))) }
-        sticky.frame = CGRect(x: 0, y: CGFloat(y), width: bounds.width, height: CGFloat(pick.rowHeight) + 14)
-        sticky.isHidden = false
-    }
-
-    func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        if scrollView === list { settle() }
-    }
-
-    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-        guard scrollView === list else { return }
-        buildRows()
-        guard moving != 0 else { return }
-        moving = 0
-        settle()
+        if books.arrange() { buildNote += String(format: ", 놓기 %.0f", (CFAbsoluteTimeGetCurrent() - start) * 1000) }
     }
 
     // MARK: 고르기
@@ -451,7 +209,7 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         chosen = true
         field.resignFirstResponder()
         if verse == nil {
-            for grid in grids.values { grid.tiles.forEach { $0.isHere = $0.chapter == chapter } }
+            books.mark(chapter)
         }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         let start = CFAbsoluteTimeGetCurrent()
@@ -461,17 +219,7 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
     }
 
     /// 읽음이 바뀜(길게 누르기와 되돌리기)
-    @objc private func changed() {
-        for row in rows { row.set(read: readCount(row.book), animated: true) }
-        if let row = sticky.row { row.set(read: readCount(row.book), animated: false) }
-        for tile in grids.values.flatMap(\.tiles) + foundTiles {
-            guard let c = tile.chapter, tile.isRead != isRead(c) else { continue }
-            let read = isRead(c)
-            UIView.transition(with: tile, duration: Motion.calm.duration, options: [.transitionCrossDissolve, .allowUserInteraction]) {
-                tile.isRead = read
-            }
-        }
-    }
+    @objc private func changed() { books.reload(and: foundTiles) }
 
     private var foundTiles: [ChapterTile] {
         table.visibleCells.compactMap { ($0 as? HostCell)?.hosted as? ChipGrid }.flatMap(\.tiles)
@@ -557,7 +305,7 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         items = found
         let searching = !found.isEmpty
         table.isHidden = !searching
-        area.isHidden = searching
+        books.isHidden = searching
         segments.isHidden = searching
         recentButtons.forEach { $0.isHidden = searching }
         table.reloadData()
@@ -661,8 +409,8 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         switch items[indexPath.row] {
         case .header: return 38 * zoom
         case .message(_, let lines): return (130 + CGFloat(lines.count) * 21) * zoom
-        case .book: return CGFloat(pick.rowHeight)
-        case .grid(let book): return CGFloat(pick.gridHeight(book))
+        case .book: return CGFloat(books.pick.rowHeight)
+        case .grid(let book): return CGFloat(books.pick.gridHeight(book))
         case .verse(let ref): return (58 + CGFloat(cardLines(ref).count) * 29) * zoom + 8 + 12
         case .chapter: return 52 * zoom + 12
         case .result(let ref): return (36 + CGFloat(excerpt(ref).count) * 29) * zoom + 20
@@ -706,13 +454,13 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
             }
             cell.host(view)
         case .book(let number, let last):
-            let row = BookRow(book: number, read: readCount(number))
+            let row = BookRow(book: number, read: books.readCount(number))
             row.setOpen(items.contains(.grid(number)))
             row.isLast = last
             row.addAction(UIAction { [weak self] _ in self?.toggleFound(number) }, for: .touchUpInside)
             cell.host(row)
         case .grid(let number):
-            let grid = ChipGrid(book: number, width: w, layout: pick, model: model, menu: menu) { [weak self] in self?.choose($0) }
+            let grid = ChipGrid(book: number, width: w, layout: books.pick, isRead: books.isRead, here: books.here, menu: menu) { [weak self] in self?.choose($0) }
             grid.buildAll()
             cell.host(grid)
         case .verse(let ref):
@@ -860,15 +608,17 @@ final class BookRow: UIControl {
 /// 펼친 권의 장 칸. 높이가 줄면 잘려서 접힌다.
 final class ChipGrid: UIView {
     private(set) var tiles: [ChapterTile] = []
-    fileprivate let book: Int
+    let book: Int
     private let layout: PickLayout, width: CGFloat
-    private let model: AppModel, menu: ChipMenu
+    private let isRead: (ChapterRef) -> Bool, here: () -> ChapterRef?
+    private let menu: ChipMenu?
     private let onTap: (ChapterRef) -> Void
     private var made: Set<Int> = []
 
-    init(book: Int, width: CGFloat, layout: PickLayout, model: AppModel, menu: ChipMenu, onTap: @escaping (ChapterRef) -> Void) {
+    init(book: Int, width: CGFloat, layout: PickLayout, isRead: @escaping (ChapterRef) -> Bool,
+         here: @escaping () -> ChapterRef?, menu: ChipMenu?, onTap: @escaping (ChapterRef) -> Void) {
         self.book = book; self.width = width; self.layout = layout
-        self.model = model; self.menu = menu; self.onTap = onTap
+        self.isRead = isRead; self.here = here; self.menu = menu; self.onTap = onTap
         super.init(frame: CGRect(x: 0, y: 0, width: width, height: CGFloat(layout.gridHeight(book))))
         clipsToBounds = true
     }
@@ -887,12 +637,12 @@ final class ChipGrid: UIView {
     private func make(_ i: Int) {
         guard made.insert(i).inserted else { return }
         let info = Canon.books[book - 1], c = ChapterRef(book, i + 1)
-        let tile = ChapterTile(number: c.chapter, isRead: model.store?.isRead(c) ?? false, isHere: model.lastPlace == c,
+        let tile = ChapterTile(number: c.chapter, isRead: isRead(c), isHere: here() == c,
                                tone: Canon.group(of: book).tone, unit: info.unit)
         let gap = CGFloat(PickLayout.gap), h = CGFloat(layout.tileHeight), columns = layout.columns
         let w = (width - 40 - CGFloat(columns - 1) * gap) / CGFloat(columns)
         tile.frame = CGRect(x: 20 + CGFloat(i % columns) * (w + gap), y: 2 + CGFloat(i / columns) * (h + gap), width: w, height: h)
-        menu.attach(tile, c)
+        menu?.attach(tile, c)
         tile.addAction(UIAction { [weak self] _ in self?.onTap(c) }, for: .touchUpInside)
         addSubview(tile)
         tiles.append(tile)

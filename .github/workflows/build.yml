@@ -153,7 +153,7 @@ jobs:
       # boot.sh가 남긴 UDID는 다음 단계부터 보인다
       - name: Install
         id: install
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: |
           tar -xf sim-app.tar
           xcrun simctl install "$UDID" Bible.app
