@@ -11,6 +11,11 @@ final class RootController: UIViewController {
     private(set) var currentTab = Tab.plan
     private(set) var barHidden = false
     private(set) var sheet: SheetView?
+    private(set) var find: FindView?
+    private(set) var findSeconds = 0.0      // 고르기 창을 만드는 데 걸린 시간(시연)
+    /// 장 칸 길게 누르기: 고르기 창 안의 띠와 통독 화면의 띠
+    private(set) lazy var pickerMenu = ChipMenu(model: model) { [weak self] in self?.find }
+    private lazy var planMenu = ChipMenu(model: model) { [weak self] in self?.view }
     private var toldStoreProblem = false
 
     init(model: AppModel) {
@@ -25,6 +30,7 @@ final class RootController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = Theme.bg
+        plan.menu = planMenu
         for (i, screen) in screens.enumerated() {
             addChild(screen)
             screen.view.frame = view.bounds
@@ -45,13 +51,13 @@ final class RootController: UIViewController {
         reader.onPlan = { [weak self] in self?.select(.plan) }
         reader.onFinished = { [weak self] in self?.showPlanFromLeft() }
         plan.onRead = { [weak self] in self?.openText($0, plan: true) }
-        plan.onBook = { [weak self] _ in self?.openSearch() }
+        plan.onBook = { [weak self] in self?.openSearch(book: $0) }
         plan.onSettings = { [weak self] in self?.openSettings() }
     }
 
     /// 본문을 여는 길은 이것 하나: 통독 단추와 오늘 장 칸(plan), 고르기·찾기·메모의 "본문 열기"(자유).
-    func openText(_ chapter: ChapterRef, verse: Int? = nil, plan: Bool = false) {
-        reader.open(chapter, verse: verse, mode: plan ? .plan : .free)
+    func openText(_ chapter: ChapterRef, verse: Int? = nil, fromTop: Bool = false, plan: Bool = false) {
+        reader.open(chapter, verse: verse, fromTop: fromTop, mode: plan ? .plan : .free)
         if !plan { model.remember(chapter) }
         select(.bible)
     }
@@ -180,20 +186,30 @@ final class RootController: UIViewController {
         }
     }
 
-    /// 찾기: 이번 묶음에서는 빈 창
-    func openSearch() {
-        let content = UIView()
-        let close = RoundButton(.close, label: "닫기", radius: 22, iconSize: 17)
-        content.addSubview(close)
-        close.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            close.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
-            close.topAnchor.constraint(equalTo: content.topAnchor, constant: 22),
-            close.widthAnchor.constraint(equalToConstant: 44), close.heightAnchor.constraint(equalToConstant: 44),
-        ])
+    /// 권·장 고르기와 찾기. book은 통독의 권 줄로 열 때.
+    func openSearch(book: Int? = nil) {
+        guard find == nil || sheet?.isOpen != true else { return }     // 두 번 눌러도 창 하나
+        let start = CFAbsoluteTimeGetCurrent()
+        reader.holdPlace()
+        let content = FindView(model: model, menu: pickerMenu, book: book)
         let sheet = SheetView.present(content, in: view)
-        close.addAction(UIAction { [weak sheet] _ in sheet?.close() }, for: .touchUpInside)
+        content.onPick = { [weak self] chapter, verse, fromTop in
+            guard let self else { return }
+            // 지금 열린 바로 그 장을 다시 고르면 창만 닫는다(통독/자유와 스크롤 자리 그대로)
+            if chapter == self.model.lastPlace && verse == nil && !fromTop {
+                self.select(.bible)
+            } else {
+                self.openText(chapter, verse: verse, fromTop: fromTop)
+            }
+        }
+        content.onClose = { [weak sheet] in sheet?.close() }
+        sheet.onClose = { [weak self] in
+            self?.find = nil
+            self?.reader.releasePlace()
+        }
         self.sheet = sheet
+        find = content
+        findSeconds = CFAbsoluteTimeGetCurrent() - start
     }
 }
 

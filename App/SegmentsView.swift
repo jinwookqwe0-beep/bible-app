@@ -5,9 +5,11 @@ final class SegmentsView: UIControl {
     private let thumb = UIView()
     private var buttons: [UIButton] = []
     private(set) var selectedIndex: Int
+    private let zoom: CGFloat?          // 큰 글자에서도 안 커지는 곳은 1
 
-    init(items: [String], selected: Int = 0) {
+    init(items: [String], selected: Int = 0, zoom: CGFloat? = nil) {
         selectedIndex = selected
+        self.zoom = zoom
         super.init(frame: .zero)
         backgroundColor = Theme.pale
         thumb.isUserInteractionEnabled = false
@@ -35,7 +37,7 @@ final class SegmentsView: UIControl {
 
     private func style() {
         for (i, b) in buttons.enumerated() {
-            b.titleLabel?.font = (i == selectedIndex ? TextStyle.strong : TextStyle.text).font(Theme.scale)
+            b.titleLabel?.font = (i == selectedIndex ? TextStyle.strong : TextStyle.text).font(zoom ?? Theme.scale)
             b.accessibilityTraits = i == selectedIndex ? [.button, .selected] : .button
         }
     }

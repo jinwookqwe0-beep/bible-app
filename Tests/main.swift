@@ -825,6 +825,75 @@ do {
     check(l.stems.allSatisfy { $0.tone != nil } && l.stripFractions.allSatisfy { $0 == 1 }, "다 찬 줄기")
 }
 
+// MARK: 고르기 목록의 자리
+do {
+    let p = PickLayout(scale: 1), view = 558.0
+    check(p.columns == 5 && p.rowHeight == 54 && p.gridHeight(8) == 64 && p.gridHeight(19) == 1688, "줄과 장 칸 높이")
+    check(p.top(8, open: 8) == 378 && p.top(9, open: 8) == 496 && p.height(open: nil) == 3564, "권 줄 자리")
+    check(p.openOffset(book: 8, chapter: 1, viewport: view) == 270, "여는 자리: 두 권 앞")
+    check(p.openOffset(book: 19, chapter: 62, viewport: view) == 1534, "긴 권: 붙은 이름 아래 셋째 줄 \(p.openOffset(book: 19, chapter: 62, viewport: view))")
+    check(p.openOffset(book: 1, chapter: 1, viewport: view) == 0, "창세기에서 열기")
+    // 시편이 펼쳐진 채 룻기: 누른 줄은 그대로
+    func toggle(_ book: Int, open: Int?, offset: Double) -> (open: Int?, offset: Double) {
+        p.toggle(book, open: open, screenY: p.top(book, open: open) - offset, viewport: view)
+    }
+    var t = toggle(8, open: 19, offset: 300)
+    check(t.open == 8 && p.top(8, open: 8) - t.offset == p.top(8, open: 19) - 300, "누른 줄은 그 자리")
+    // 룻기가 펼쳐진 채 아래의 시편: 넘치는 만큼 올리되 이름은 맨 위
+    t = toggle(19, open: 8, offset: 928)
+    check(t.open == 19 && t.offset == p.top(19, open: 19), "긴 권은 이름이 맨 위 \(t.offset)")
+    // 창세기 50장까지 내려가서 출애굽기: 창세기 위에 빈 곳을 만들지 않는다
+    t = toggle(2, open: 1, offset: p.chipTop(1, 50) - 200)
+    check(t.open == 2 && t.offset == 0, "빈 곳 없이 \(t.offset)")
+    t = toggle(66, open: nil, offset: 3564 - view)
+    check(t.open == 66 && t.offset == p.height(open: 66) - view, "맨 아래 요한계시록 \(t.offset)")
+    t = toggle(8, open: 8, offset: 270)
+    check(t.open == nil && p.top(8, open: nil) - t.offset == p.top(8, open: 8) - 270, "펼친 권을 누르면 접힘")
+    check(p.collapse(19, viewport: view) == p.top(19, open: nil), "붙은 이름을 누르면 그 권이 맨 위")
+    check(p.stuckY(open: 19, offset: 1534) == 0 && p.stuckY(open: 19, offset: 900) == nil && p.stuckY(open: nil, offset: 900) == nil, "붙는 이름")
+    check(p.stuckY(open: 8, offset: p.top(9, open: 8) - 30) == -24, "다음 권에 밀려 올라감")
+    check(p.book(at: 0, open: nil) == 1 && p.book(at: p.top(40, open: 19), open: 19) == 40 && p.book(at: 400, open: 8) == 8, "맨 위에 걸린 권")
+    check(p.jump(new: true, open: nil, viewport: view) == p.top(40, open: nil) && p.jump(new: false, open: 8, viewport: view) == 0, "구약·신약 건너뛰기")
+    let big = PickLayout(scale: 1.35)
+    check(big.columns == 4 && abs(big.rowHeight - 54 * 1.242) < 0.001 && abs(big.gridHeight(8) - (8 + 48 * 1.242 + 8)) < 0.001, "큰 글자는 넷씩")
+    check([31, 57, 63, 64, 65].allSatisfy { Canon.books[$0 - 1].chapters == 1 }, "한 장짜리 권 다섯")
+}
+
+// MARK: 본문 없이 찾기와 발췌
+do {
+    let none: Scripture? = nil
+    check(Query.search("ㅇㅎ", in: none).books.contains(43), "본문 없이 첫소리")
+    check(Query.search("룻 1:16", in: none).place == .chapter(ChapterRef(8, 1)), "본문 없이 절은 그 장으로")
+    check(Query.search("룻 9", in: none).place == .outOfRange(book: 8), "본문 없이 없는 장")
+    let word = Query.search("인애", in: none)
+    check(word.needsText && word.verses.isEmpty, "본문 없이 낱말")
+    check(!Query.search("요한", in: none).books.isEmpty, "본문 없이 권 이름")
+
+    let fits: (String) -> Bool = { $0.count <= 12 }
+    let s = "처음 줄의 말이 여기 있고 둘째 줄에는 다른 말이 있으며 셋째 줄에 인애와 성심 곧 믿음이 이어져 나온다"
+    var e = Query.excerpt(s, find: "인애", fits: fits)
+    check(e.count == 2 && e[0].text.hasPrefix("… ") && e.contains { !$0.marks.isEmpty }, "찾은 낱말이 든 줄부터 두 줄")
+    for line in e { for m in line.marks { check(String(Array(line.text)[m]) == "인애", "파랗게 할 자리") } }
+    e = Query.excerpt(s, find: "처음", fits: fits)
+    check(e[0].text.hasPrefix("처음") && e[0].marks == [0..<2] && e[1].text.hasSuffix("…"), "앞은 그대로, 뒤는 …")
+    e = Query.excerpt(s, find: "나온다", fits: fits)
+    check(e.contains { !$0.marks.isEmpty } && e.count == 2, "마지막 낱말도 안 잘림")
+    e = Query.excerpt("가나다 라마바 인애와 성심 사아자 차카타", find: "인애와 성심", fits: { $0.count <= 8 })
+    check(e.map { $0.marks.count } == [1, 1] && e[0].text.contains("인애와") && e[1].text.contains("성심"), "두 줄에 걸친 글 \(e.map(\.text))")
+    check(Query.excerpt("짧은 절", find: "절", fits: fits) == [ExcerptLine(text: "짧은 절", marks: [3..<4])], "한 줄")
+}
+
+// MARK: 장 칸 길게 누르기
+do {
+    func titles(_ c: ChapterRef, _ read: Bool) -> [String] { ChipAction.list(c, isRead: read).map(\.title) }
+    check(titles(ChapterRef(1, 14), false) == ["14장만 읽음으로", "14장까지 모두 읽음으로"], "안 읽은 장")
+    check(titles(ChapterRef(1, 1), false) == ["1장 읽음으로"] && titles(ChapterRef(19, 1), false) == ["1편 읽음으로"], "1장은 하나")
+    check(titles(ChapterRef(1, 14), true) == ["안 읽음으로"], "읽은 장")
+    check(ChipAction.list(ChapterRef(19, 14), isRead: false).map(\.done) == ["14편을 읽음으로 바꿨어요", "14편까지 읽음으로 바꿨어요"], "띠 글")
+    check(ChipAction.list(ChapterRef(1, 14), isRead: true)[0].done == "14장을 안 읽음으로 바꿨어요", "안 읽음 띠 글")
+    check(withTopic("룻기") == "룻기는" && withTopic("요한복음") == "요한복음은" && withTopic("시편") == "시편은" && withTopic("love") == "love는", "은·는")
+}
+
 // MARK: 진짜 본문 (바깥 경로)
 let realPath = ProcessInfo.processInfo.environment["BIBLE_JSON"]
 if let path = realPath {
@@ -897,6 +966,7 @@ if CommandLine.arguments.contains("--perf") {
     var t = text
     ms(realPath == nil ? "본문 열기(가짜)" : "본문 열기(진짜)") { t = must { try Scripture(data: data) } }
     ms("낱말 찾기(흔함)") { _ = t.search(realPath == nil ? "가짜" : "하나님") }
+    ms("한 글자 찾기") { _ = t.search(realPath == nil ? "글" : "하") }
     ms("낱말 찾기(없는 말)") { _ = t.search("컴퓨터") }
     ms("자리 찾기") { _ = t.search("룻 1:16") }
 }

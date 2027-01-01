@@ -10,6 +10,13 @@ struct SearchResult {
     var books: [Int] = []
     var place: Place?
     var verses: [Ref] = []
+    var needsText = false      // 낱말인데 본문 파일이 없다
+}
+
+/// 발췌 한 줄. marks는 찾은 글이 놓인 글자 자리(Character 수).
+struct ExcerptLine: Equatable {
+    let text: String
+    let marks: [Range<Int>]
 }
 
 enum Query {
@@ -61,7 +68,8 @@ enum Query {
         pattern: #"^(\d+)\s*(?:(?:장|편|:|\s)\s*(?:(\d+)\s*절?)?)?$"#)
 
     /// "룻 1:16", "룻1장16절", "시 23편". 권 이름 뒤에 숫자가 있어야 자리다.
-    static func place(_ q: String, in text: Scripture) -> Place? {
+    /// 본문이 없으면 절이 있는지는 못 보고 그 장으로 간다.
+    static func place(_ q: String, in text: Scripture?) -> Place? {
         for (alias, book) in aliases {
             var i = q.startIndex, matched = 0
             for c in alias {
@@ -79,8 +87,8 @@ enum Query {
             // 한 장짜리 권의 "유 5"는 5절이다. "유 1"은 1장.
             if Canon.books[book - 1].chapters == 1, verse == nil, chapter > 1 { verse = chapter; chapter = 1 }
             let c = ChapterRef(book, chapter)
-            guard let found = text.chapter(c) else { return .outOfRange(book: book) }
-            guard let verse else { return .chapter(c) }
+            guard c.isValid else { return .outOfRange(book: book) }
+            guard let verse, let found = text?.chapter(c) else { return .chapter(c) }
             guard found.verses.contains(where: { $0.number == verse }) else { return .outOfRange(book: book) }
             return .verse(Ref(book, chapter, verse))
         }
@@ -89,14 +97,19 @@ enum Query {
 }
 
 extension Scripture {
-    func search(_ raw: String) -> SearchResult {
+    func search(_ raw: String) -> SearchResult { Query.search(raw, in: self) }
+}
+
+extension Query {
+    /// 권 이름과 자리는 본문이 없어도 찾는다
+    static func search(_ raw: String, in text: Scripture?) -> SearchResult {
         var result = SearchResult()
         let q = Query.normalize(raw)
         let name = Query.bookName(q)
         if name.isEmpty { return result }
 
         // 숫자가 있으면 자리("ㄹㄱ 2"도), 첫소리만 쳤으면 권, 나머지는 낱말
-        if q.contains(where: \.isNumber), let place = Query.place(q, in: self) {
+        if q.contains(where: \.isNumber), let place = Query.place(q, in: text) {
             result.place = place
             return result
         }
@@ -110,7 +123,11 @@ extension Scripture {
         result.books = Canon.books.filter { b in
             b.short == name || Query.spellings(b).contains { $0.contains(name) || $0.contains(typed) }
         }.map(\.number)
-        for (b, chapters) in books.enumerated() {
+        guard let text else {
+            result.needsText = true
+            return result
+        }
+        for (b, chapters) in text.books.enumerated() {
             for (c, chapter) in chapters.enumerated() {
                 for v in chapter.verses where v.kind == .normal && v.text.range(of: q, options: .literal) != nil {
                     result.verses.append(Ref(b + 1, c + 1, v.number))
@@ -118,5 +135,60 @@ extension Scripture {
             }
         }
         return result
+    }
+
+    /// 낱말 단위로 줄을 나눈다(시안 wrap). most를 넘으면 마지막 줄 끝에 "…".
+    static func wrap(_ s: String, most: Int = .max, fits: (String) -> Bool) -> [String] {
+        var out: [String] = [], current = ""
+        for word in s.split(separator: " ") {
+            let next = current.isEmpty ? String(word) : current + " " + word
+            if current.isEmpty || fits(next) { current = next; continue }
+            out.append(current)
+            current = String(word)
+            if out.count > most { break }
+        }
+        out.append(current)
+        guard out.count > most else { return out }
+        var last = out[most - 1]
+        while !last.isEmpty && !fits(last + "…") {
+            if let space = last.lastIndex(of: " ") { last = String(last[..<space]) } else { last.removeLast() }
+        }
+        return out.prefix(most - 1) + [last + "…"]
+    }
+
+    /// 찾은 글의 첫 글자가 든 줄부터 두 줄. 앞을 줄이면 "…". 찾은 글은 잘리지 않는다.
+    static func excerpt(_ s: String, find q: String, fits: (String) -> Bool) -> [ExcerptLine] {
+        guard let found = s.range(of: q, options: .literal) else { return wrap(s, most: 2, fits: fits).map { ExcerptLine(text: $0, marks: []) } }
+        let rows = wrap(s, fits: fits)
+        let at = s.distance(from: s.startIndex, to: found.lowerBound)
+        var count = 0, line = 0
+        for (i, row) in rows.enumerated() where count <= at {
+            line = i
+            count += row.count + 1
+        }
+        let first = max(0, min(line, rows.count - 2))
+        var lines = wrap((first > 0 ? "… " : "") + rows[first...].joined(separator: " "), most: 2, fits: fits)
+        if !lines.joined(separator: " ").contains(q) {          // "… "에 밀려 잘리면 찾은 낱말부터
+            let head = s[..<found.lowerBound]
+            let from = head.lastIndex(of: " ").map { s.index(after: $0) } ?? s.startIndex
+            lines = wrap((from > s.startIndex ? "… " : "") + s[from...], most: 2, fits: fits)
+        }
+        let joined = lines.joined(separator: " ")
+        var hits: [Range<Int>] = [], from = joined.startIndex
+        while let r = joined.range(of: q, options: .literal, range: from..<joined.endIndex), !r.isEmpty {
+            let a = joined.distance(from: joined.startIndex, to: r.lowerBound)
+            hits.append(a..<a + q.count)
+            from = r.upperBound
+        }
+        var start = 0
+        return lines.map { text in
+            let end = start + text.count
+            let marks = hits.compactMap { h -> Range<Int>? in
+                let lo = max(h.lowerBound, start), hi = min(h.upperBound, end)
+                return lo < hi ? lo - start..<hi - start : nil
+            }
+            start = end + 1
+            return ExcerptLine(text: text, marks: marks)
+        }
     }
 }

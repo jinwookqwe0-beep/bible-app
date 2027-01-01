@@ -223,7 +223,8 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
 
     /// 본문을 여는 함수 하나. 다른 장은 맨 위에서, 지금 장이면 읽던 자리를 두고 방식만 바꾼다.
     /// verse가 있으면 그 절이 보이게 연다(본문을 아직 못 읽었으면 읽은 뒤에).
-    func open(_ chapter: ChapterRef, verse: Int? = nil, mode: AppModel.ReadMode? = nil) {
+    /// fromTop: "처음부터" — 지금 열린 장이어도 맨 위로
+    func open(_ chapter: ChapterRef, verse: Int? = nil, fromTop: Bool = false, mode: AppModel.ReadMode? = nil) {
         putAway()
         let same = chapter == model.lastPlace, switched = mode != nil && mode != model.readMode
         if let mode { model.readMode = mode }
@@ -239,6 +240,10 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
             if switched {           // 머리와 장 끝 단추가 달라진다
                 finishTurn()
                 rebuild()
+            }
+            if fromTop {
+                current.setOffset(0)
+                model.lastVerse = nil
             }
             showWanted()
             return

@@ -1,6 +1,29 @@
 import Foundation
 
 /// 절 메뉴와 메모의 셈: 복사 글, 한 줄이 걸리는 절, 새로 칠한 절, 메모 고르기와 날짜 글.
+/// 장 칸을 길게 눌렀을 때 하는 일
+struct ChipAction: Equatable {
+    enum Kind: Equatable { case only, through, unread }
+    let kind: Kind
+    let title: String       // 메뉴 글
+    let done: String        // 바꾼 뒤의 띠 글
+
+    /// 안 읽은 장: "14장만 읽음으로", "14장까지 모두 읽음으로"(1장은 "1장 읽음으로" 하나). 읽은 장: "안 읽음으로".
+    static func list(_ c: ChapterRef, isRead: Bool) -> [ChipAction] {
+        let n = "\(c.chapter)\(Canon.books[c.book - 1].unit)"
+        if isRead { return [ChipAction(kind: .unread, title: "안 읽음으로", done: "\(n)을 안 읽음으로 바꿨어요")] }
+        let only = ChipAction(kind: .only, title: c.chapter == 1 ? "\(n) 읽음으로" : "\(n)만 읽음으로", done: "\(n)을 읽음으로 바꿨어요")
+        if c.chapter == 1 { return [only] }
+        return [only, ChipAction(kind: .through, title: "\(n)까지 모두 읽음으로", done: "\(n)까지 읽음으로 바꿨어요")]
+    }
+}
+
+/// "룻기는", "요한복음은"
+func withTopic(_ word: String) -> String {
+    let last = word.unicodeScalars.last?.value ?? 0
+    return word + ((0xAC00...0xD7A3).contains(last) && (last - 0xAC00) % 28 != 0 ? "은" : "는")
+}
+
 enum VerseActions {
     /// 고른 절의 글(빈칸 하나로), 줄바꿈, "룻기 1:2, 4–5"
     static func copyText(_ c: ChapterRef, _ selection: VerseSelection, text: (Int) -> String?) -> String {

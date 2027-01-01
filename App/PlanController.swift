@@ -6,6 +6,7 @@ final class PlanController: UIViewController {
     var onRead: ((ChapterRef) -> Void)?    // 통독으로 열기
     var onBook: ((Int) -> Void)?           // 권 줄
     var onSettings: (() -> Void)?
+    var menu: ChipMenu?                    // 오늘 장 칸 길게 누르기
 
     private let model: AppModel
     private let scroll = DragScroll()
@@ -211,6 +212,7 @@ final class PlanController: UIViewController {
         }
         blocks = next.blocks.map { block in
             let v = PlanBlock(block, read: next.read[block.book - 1], width: width)
+            for tile in v.chips { menu?.attach(tile, ChapterRef(block.book, tile.number)) }
             v.onButton = { [weak self] in self?.readToday() }
             v.onChip = { [weak self] chapter in self?.onRead?(ChapterRef(block.book, chapter)) }
             content.addSubview(v)
@@ -330,7 +332,9 @@ final class PlanRow: UIControl {
     private func mark(_ read: Int) {
         let all = read == book.chapters, unit = book.unit
         check.isHidden = !all
-        check.image = Icon.check.image(size: 15, color: Theme.toneInk(tone, 0.2).resolvedColor(with: traitCollection), width: 3)
+        // 틴트로 칠해야 화면에 붙기 전에 만들어도 어두운 색이 맞는다
+        check.image = Icon.check.image(size: 15, color: .black, width: 3).withRenderingMode(.alwaysTemplate)
+        check.tintColor = Theme.toneInk(tone, 0.2)
         let state = all ? ", 다 읽음" : read > 0 ? " 가운데 \(read)\(unit) 읽음" : ""
         accessibilityLabel = "\(book.name), \(book.chapters)\(unit)\(state)"
     }
@@ -462,7 +466,8 @@ final class PlanBlock: UIView {
         range.sizeToFit()
         range.center = CGPoint(x: 92 + name.bounds.width + 10 + range.bounds.width / 2, y: 45)
         let showCheck = one && block.done
-        check.image = Icon.check.image(size: 19 * z, color: Theme.toneInk(tone, 0.2).resolvedColor(with: traitCollection), width: 3)
+        check.image = Icon.check.image(size: 19 * z, color: .black, width: 3).withRenderingMode(.alwaysTemplate)
+        check.tintColor = Theme.toneInk(tone, 0.2)
         check.sizeToFit()
         check.center = CGPoint(x: 92 + name.bounds.width + 18, y: 43 * z)
         if animated && showCheck && check.alpha == 0 {

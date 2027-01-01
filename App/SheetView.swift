@@ -138,10 +138,17 @@ final class SheetView: UIView, UIGestureRecognizerDelegate {
         guard v.y > abs(v.x) else { return false }
         var view = panel.hitTest(pan.location(in: panel), with: nil)
         while let inner = view, inner !== panel {
-            if let scroll = inner as? UIScrollView, scroll.contentOffset.y > -scroll.adjustedContentInset.top { return false }
+            // 자판을 내리는 목록은 끌면 자판부터
+            if let scroll = inner as? UIScrollView,
+               scroll.contentOffset.y > -scroll.adjustedContentInset.top || scroll.keyboardDismissMode != .none { return false }
             view = inner.superview
         }
         return true
+    }
+
+    // 안의 스크롤은 창 끌기가 아니라고 정해진 뒤에 움직인다
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        gesture.view === panel && other.view is UIScrollView
     }
 
     @objc private func drag(_ pan: UIPanGestureRecognizer) {

@@ -7,6 +7,8 @@ final class ChapterTile: UIControl {
     private let unit: String            // 시편은 "편"
     private let label = UILabel()
     private let check = UIImageView()
+    var chapter: ChapterRef?            // 길게 누르기가 있는 칸만
+    weak var menu: ChipMenu?
     var isRead: Bool { didSet { style() } }
     var isHere: Bool { didSet { style() } }
 
@@ -35,6 +37,20 @@ final class ChapterTile: UIControl {
         accessibilityLabel = "\(number)\(unit)" + (isRead ? ", 읽음" : "")
         accessibilityTraits = isHere ? [.button, .selected] : .button
         setNeedsLayout()
+    }
+
+    /// 길게 누르기 메뉴와 같은 것을 VoiceOver에도
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+        get {
+            guard let menu, let chapter else { return nil }
+            return menu.actions(chapter).map { action in
+                UIAccessibilityCustomAction(name: action.title) { [weak menu] _ in
+                    menu?.perform(action, on: chapter)
+                    return true
+                }
+            }
+        }
+        set {}
     }
 
     override func layoutSubviews() {
