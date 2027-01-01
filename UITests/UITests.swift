@@ -595,7 +595,10 @@ final class UITests: XCTestCase {
     /// 쓴 메모를 다 지우고 "완료"하면 되돌리기 띠가 뜨고, 누르면 돌아온다
     private func emptyAndUndo(_ app: XCUIApplication, _ name: String) {
         let text = app.textViews["메모"]
-        XCTAssertTrue(text.waitForExistence(timeout: 10), "쓰는 칸이 없음")
+        if !text.waitForExistence(timeout: 10) {
+            shot("ui-fail-\(name)")
+            XCTFail("\(name): 쓰는 칸이 없음\n\(app.debugDescription)")
+        }
         sleep(2)
         let count = (text.value as? String)?.count ?? 0
         XCTAssertGreaterThan(count, 0, "쓴 글이 없음")

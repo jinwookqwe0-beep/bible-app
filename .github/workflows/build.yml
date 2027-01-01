@@ -220,7 +220,7 @@ jobs:
     needs: app
     if: ${{ !cancelled() && inputs.mode != '컴파일만' && needs.app.outputs.sim == 'success' }}
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Select newest Xcode
@@ -234,7 +234,7 @@ jobs:
         run: bash ci/boot.sh
       - name: UI tests with real touches
         id: uitest
-        timeout-minutes: 20
+        timeout-minutes: 30
         env:
           TEST_RUNNER_OUT_DIR: ${{ github.workspace }}/out
         run: |

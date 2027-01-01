@@ -92,7 +92,7 @@ final class Demo {
                 if scene == "open-early" { root.openText(ChapterRef(8, 1), verse: 15) }     // 본문을 읽기 전에
                 await waitForText()
                 let stays = ["parts", "tab-plan", "tab-memo", "sheet", "sheet-push", "missing-home", "open-early"]
-                let covered = ["first", "closed", "copy", "settings-menu", "info", "backup", "restore", "differ"].contains { scene.hasPrefix($0) }
+                let covered = ["first", "closed", "copy-restored", "settings-menu", "info", "backup", "restore", "differ"].contains { scene.hasPrefix($0) }
                 if !covered && !stays.contains(scene) && !scene.hasPrefix("home") && !scene.hasPrefix("memos") { root.select(.bible) }
                 await wait(Double(Launch.value("-delay") ?? "") ?? 1.5)
                 await run()
