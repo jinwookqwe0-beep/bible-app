@@ -1188,6 +1188,8 @@ final class Demo {
     private func memoRecords() {
         do {
             try model.write { store in
+                // 시안처럼 룻기 1장까지 읽음: 성경 순 머리의 알약이 찬다
+                _ = try store.correctPosition(through: ChapterRef(8, 1))
                 try at(2, 19) { _ = try store.addMemo([Ref(4, 6, 24), Ref(4, 6, 25), Ref(4, 6, 26)], "축복은 비는 것이 아니라 빌어 주는 것.") }
                 try at(2, 25) { try store.paint([Ref(5, 6, 5)]) }
                 try at(3, 2) { _ = try store.addMemo([Ref(19, 23, 1)], "부족함이 없다는 말은 다 가졌다는 말이 아니라 맡겼다는 말 같다.") }
