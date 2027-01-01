@@ -45,6 +45,7 @@ final class MemoOverlay: UIView {
     private(set) var isHalf = false
     private(set) var isExpanded = false
     var onHalf: ((Bool) -> Void)?       // 본문 보기로 가고 옴
+    var onBody: (() -> Void)?           // 뒤에 본문이 없는 곳(메모 탭)의 "본문 보기"
     private var keyboardWork: DispatchWorkItem?
     private(set) var isOpen = false
     var onClose: (() -> Bool)?          // false면 닫지 않는다
@@ -89,7 +90,9 @@ final class MemoOverlay: UIView {
         moreButton.addAction(UIAction { [weak self] _ in self?.toggleQuote() }, for: .touchUpInside)
         bodyButton.titleLabel?.font = TextStyle.text16.font(min(Theme.scale, 1.2))
         bodyButton.tintColor = Theme.accent
-        bodyButton.addAction(UIAction { [weak self] _ in self?.setHalf(!(self?.isHalf ?? false)) }, for: .touchUpInside)
+        bodyButton.addAction(UIAction { [weak self] _ in
+            if let onBody = self?.onBody { onBody() } else { self?.setHalf(!(self?.isHalf ?? false)) }
+        }, for: .touchUpInside)
 
         for v in [dim, sheet] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         for v in [grabber, header, textView] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false; sheet.addSubview(v) }
@@ -330,6 +333,14 @@ final class MemoOverlay: UIView {
     /// 본문 보기에서는 창 위의 손짓이 뒤 본문으로 간다
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         isHalf ? point.y >= sheet.frame.minY : super.point(inside: point, with: event)
+    }
+
+    /// 다른 창이 이어받아 바로 치운다(저장도 지우기도 하지 않는다)
+    func dismissNow() {
+        keyboardWork?.cancel()
+        isOpen = false
+        isHidden = true
+        textView.resignFirstResponder()
     }
 
     func close() {

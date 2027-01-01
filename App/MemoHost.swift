@@ -31,12 +31,7 @@ final class MemoHost: NSObject, UITextViewDelegate {
 
     // MARK: 글
 
-    private func title(_ refs: [Ref]) -> String {
-        guard let first = refs.first else { return "" }
-        var picked = VerseSelection()
-        refs.filter { $0.book == first.book && $0.chapter == first.chapter }.forEach { picked.toggle($0.verse) }
-        return "\(Canon.books[first.book - 1].name) \(picked.label(chapter: first.chapter))"
-    }
+    private func title(_ refs: [Ref]) -> String { MemoList.title(refs) }
 
     private func quote(_ refs: [Ref]) -> String {
         refs.compactMap { ref in
@@ -99,7 +94,33 @@ final class MemoHost: NSObject, UITextViewDelegate {
         return true
     }
 
+    // MARK: 메모 탭에서 읽는 화면으로 넘기기
+
+    /// 저장한 뒤 쓰던 것을 내놓고 손을 뗀다. 저장에 실패하면 nil(창과 글은 그대로).
+    func handOff() -> (draft: MemoDraft, text: String, range: NSRange)? {
+        guard draft != nil, save(), let draft else { return nil }
+        saveWork?.cancel()
+        self.draft = nil        // 두 곳이 같은 메모를 쓰지 않게
+        return (draft, overlay.textView.text ?? "", overlay.textView.selectedRange)
+    }
+
+    /// 넘겨받아 반으로 내려간 모양으로 이어 쓴다. 글, 커서, 자판, 열 때의 글이 그대로다.
+    func adopt(_ next: MemoDraft, text: String, range: NSRange) {
+        draft = next
+        overlay.open(title: title(next.refs), verseText: quote(next.refs), memo: text, startY: nil, keyboard: false, animated: false)
+        overlay.textView.selectedRange = range
+        overlay.textView.becomeFirstResponder()      // 지금 바로: 자판이 내려갔다 올라오지 않게
+        overlay.layoutIfNeeded()
+        overlay.setHalf(true)
+        onChange?()
+    }
+
     // MARK: 보기
+
+    /// 메모 탭의 한 항목
+    func show(_ id: String) {
+        if let memo = store?.records.memos[id], !memo.off { view(id, memo) }
+    }
 
     /// 쪽지를 누름: 하나면 그 메모, 여럿이면 목록. 자판 없이 연다.
     func open(on ref: Ref) {
@@ -135,7 +156,8 @@ final class MemoHost: NSObject, UITextViewDelegate {
         guard let store else { return }
         let now = Date(timeIntervalSince1970: Double(store.now) / 1000)
         let items = found.map {
-            (memo: $0.memo.text, place: title($0.memo.verses), date: MemoDate.short($0.memo.at, now: now, calendar: store.calendar))
+            (memo: VerseActions.cleanLine($0.memo.text), place: title($0.memo.verses),
+             date: MemoDate.short($0.memo.at, now: now, calendar: store.calendar))
         }
         let content = MemoListView(title: title([ref]), items: items)
         content.closeButton.addAction(UIAction { [weak self] _ in self?.sheet?.close() }, for: .touchUpInside)

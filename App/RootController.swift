@@ -6,6 +6,7 @@ final class RootController: UIViewController {
     let reader: ReaderController
     let bar = TabBarView(frame: .zero)
     let plan: PlanController
+    let memoTab: MemoController
     private let screens: [UIViewController]
     private let note = BubbleView(frame: .zero)
     private(set) var currentTab = Tab.plan
@@ -22,7 +23,8 @@ final class RootController: UIViewController {
         self.model = model
         reader = ReaderController(model: model)
         plan = PlanController(model: model)
-        screens = [plan, reader, TitleController("메모")]
+        memoTab = MemoController(model: model)
+        screens = [plan, reader, memoTab]
         super.init(nibName: nil, bundle: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -41,6 +43,12 @@ final class RootController: UIViewController {
         }
         view.addSubview(bar)
         view.addSubview(note)
+        memoTab.attach(to: view)          // 메모 창은 막대 위에 뜬다
+        memoTab.onRead = { [weak self] in self?.openText(ChapterRef($0.book, $0.chapter), verse: $0.verse) }
+        memoTab.onBible = { [weak self] in self?.select(.bible) }
+        memoTab.host.onOpenBody = memoTab.onRead
+        memoTab.host.onFail = { [weak self] in self?.showNote($0) }
+        memoTab.host.overlay.onBody = { [weak self] in self?.continueInBody() }
         bar.onSelect = { [weak self] in self?.select($0) }
         bar.onSearch = { [weak self] in self?.openSearch() }
         reader.onBarHidden = { [weak self] in
@@ -60,6 +68,23 @@ final class RootController: UIViewController {
         reader.open(chapter, verse: verse, fromTop: fromTop, mode: plan ? .plan : .free)
         if !plan { model.remember(chapter) }
         select(.bible)
+    }
+
+    /// 메모 탭에서 "이어 쓰기" 뒤의 "본문 보기": 저장하고, 성경 탭을 그 절로 열고, 읽는 화면이 이어 쓴다.
+    func continueInBody() {
+        guard let handed = memoTab.host.handOff(), let first = handed.draft.refs.first else { return }
+        openText(ChapterRef(first.book, first.chapter), verse: first.verse)
+        reader.view.layoutIfNeeded()
+        reader.memos.adopt(handed.draft, text: handed.text, range: handed.range)
+        memoTab.host.overlay.dismissNow()     // 이어받은 뒤에 치워야 자판이 안 내려간다
+    }
+
+    /// 창 위에도 보이는 안내
+    private func showNote(_ text: String) {
+        view.bringSubviewToFront(note)
+        note.show(text, at: CGPoint(x: 26, y: view.safeAreaInsets.top + 60), width: view.bounds.width - 52)
+        UIAccessibility.post(notification: .announcement, argument: text)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in self?.note.isHidden = true }
     }
 
     override func viewIsAppearing(_ animated: Bool) {
@@ -112,7 +137,9 @@ final class RootController: UIViewController {
         }
         if currentTab == .bible { leaveReader() }
         if currentTab == .plan { plan.didHide() }
+        if currentTab == .memo { memoTab.leave() }
         if next == .plan { plan.willShow(.tab) }
+        if next == .memo { memoTab.willShow() }
         for screen in screens {      // 밀고 들어오는 중에 눌러도 화면이 밀린 채 남지 않게
             screen.view.layer.removeAllAnimations()
             screen.view.transform = .identity
@@ -210,30 +237,5 @@ final class RootController: UIViewController {
         self.sheet = sheet
         find = content
         findSeconds = CFAbsoluteTimeGetCurrent() - start
-    }
-}
-
-/// 메모 탭: 아직은 제목만
-final class TitleController: UIViewController {
-    private let label: UILabel
-
-    init(_ title: String) {
-        label = TextStyle.big.label(title, color: Theme.ink, zoom: Theme.scale)
-        label.accessibilityTraits = .header
-        super.init(nibName: nil, bundle: nil)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = Theme.bg
-        view.addSubview(label)
-    }
-
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        label.sizeToFit()
-        // 시안: 안전 영역 62 화면에서 가운데 y 84
-        label.center = CGPoint(x: 20 + label.bounds.width / 2, y: view.safeAreaInsets.top + 22)
     }
 }
