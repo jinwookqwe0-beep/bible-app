@@ -183,12 +183,13 @@ class PillButton: PressButton {
         super.layoutSubviews()
         layer.cornerRadius = bounds.height / 2
         let n = min(label.intrinsicContentSize.width, bounds.width - 32)
-        // 화살표가 있는 쪽만큼 글을 비킨다(시안 end_free: 글 ±7, 화살표 가운데는 글 끝에서 14. end_done: -8과 11.5)
+        // 화살표가 있는 쪽만큼 글을 비킨다(시안 end_free: 글 ±7, 화살표 가운데는 글 끝에서 14. end_done: 글 -8)
         let shift: CGFloat = before != nil ? 7 : after != nil ? (tight ? -8 : -7) : 0
-        let gap: CGFloat = tight ? 11.5 : 14
         label.frame = CGRect(x: bounds.midX - n / 2 + shift, y: 0, width: n, height: bounds.height)
-        before?.frame = CGRect(x: label.frame.minX - gap - 6, y: bounds.midY - 5.5, width: 12, height: 12)
-        after?.frame = CGRect(x: label.frame.maxX + gap - 6, y: bounds.midY - 5.5, width: 12, height: 12)
+        before?.frame = CGRect(x: label.frame.minX - 20, y: bounds.midY - 5.5, width: 12, height: 12)
+        // 채운 "N장으로"의 화살표는 글 길이와 상관없이 가운데에서 28(시안 end_done). 세 자리 장은 글을 비킨다
+        let tip = tight ? max(bounds.midX + 28, label.frame.maxX + 7) : label.frame.maxX + 14
+        after?.frame = CGRect(x: tip - 6, y: bounds.midY - 5.5, width: 12, height: 12)
     }
 }
 
@@ -254,7 +255,7 @@ final class ReadButton: PressButton {
         check.image = Icon.check.image(size: 15, color: .white, width: 3.6)
         arrow.image = Icon.right.image(size: 14, color: .white, width: 3)
         reveal.backgroundColor = .black
-        reveal.frame = .zero
+        reveal.frame = CGRect(x: 0, y: 0, width: 0, height: 15)     // 높이는 다 두고 너비만 늘려 왼쪽부터
         check.mask = reveal
         addSubview(check)
         addSubview(arrow)
