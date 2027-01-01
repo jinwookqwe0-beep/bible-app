@@ -640,6 +640,57 @@ final class UITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "되돌린 메모가 메모 탭에 없음")
     }
 
+    // MARK: 까닭 찾기용(고친 뒤에 뺀다): "본문 보기"를 누를 때의 차례
+
+    private func traced(_ name: String, _ arguments: [String]) -> (XCUIApplication, String) {
+        let path = (ProcessInfo.processInfo.environment["OUT_DIR"] ?? NSTemporaryDirectory()) + "/trace-\(name).log"
+        return (launch(arguments + ["-trace", path]), path)
+    }
+
+    private func report(_ app: XCUIApplication, _ name: String, _ path: String) {
+        sleep(3)
+        shot("ui-trace-\(name)")
+        let log = (try? String(contentsOfFile: path, encoding: .utf8)) ?? "기록 파일 없음"
+        print("TRACE-BEGIN \(name)\n\(log)TRACE-END \(name) 쓰는칸=\(app.textViews["메모"].exists)")
+        XCTAssertTrue(app.textViews["메모"].exists, "\(name): 본문 보기 뒤 쓰는 칸이 없음")
+    }
+
+    private func memoTabBody(_ name: String, type words: String) {
+        let (app, path) = traced(name, ["-demo", "memos-idle", "-store", "ui-\(name)"])
+        XCTAssertTrue(memoRow(app).waitForExistence(timeout: 90), "메모 목록이 안 뜸")
+        sleep(3)
+        memoRow(app).tap()
+        let resume = app.buttons["이어 쓰기"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 10), "메모 창이 안 뜸")
+        resume.tap()
+        let body = app.buttons["본문 보기"]
+        XCTAssertTrue(body.waitForExistence(timeout: 10), "본문 보기가 없음")
+        sleep(1)
+        if !words.isEmpty {
+            app.textViews["메모"].typeText(words)
+            sleep(1)
+            print("TRACE-FRAME \(name) 본문보기=\(body.frame) 눌림=\(body.isHittable) 완료=\(app.buttons["완료"].frame) 자판=\(app.keyboards.count)")
+        }
+        body.tap()
+        report(app, name, path)
+    }
+
+    func testTraceAsIs() { memoTabBody("asis", type: "") }
+
+    func testTraceTyped() { memoTabBody("typed", type: "a") }
+
+    func testTraceReader() {
+        let (app, path) = traced("reader", ["-demo", "home-idle", "-store", "ui-trace-reader"])
+        let start = app.buttons["12장 읽기"]
+        XCTAssertTrue(start.waitForExistence(timeout: 90), "오늘 자리가 안 뜸")
+        sleep(3)
+        start.tap()
+        XCTAssertTrue(chapter(app, "창세기 12장").waitForExistence(timeout: 10), "12장이 안 열림")
+        sleep(1)
+        writeInHalf(app, "a")
+        report(app, "reader", path)
+    }
+
     func testEmptiedMemoCanBeUndoneInMemoTab() {
         let app = launch(["-demo", "memos-idle", "-store", "ui-emptied"])
         XCTAssertTrue(memoRow(app).waitForExistence(timeout: 90), "메모 목록이 안 뜸")

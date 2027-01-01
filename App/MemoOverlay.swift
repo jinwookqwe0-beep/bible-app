@@ -69,7 +69,7 @@ final class MemoOverlay: UIView {
         doneButton.setTitle("완료", for: .normal)
         doneButton.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
         doneButton.tintColor = Theme.accent
-        doneButton.addAction(UIAction { [weak self] _ in self?.close() }, for: .touchUpInside)
+        doneButton.addAction(UIAction { [weak self] _ in Trace.log("완료 단추"); self?.close() }, for: .touchUpInside)
         textView.backgroundColor = .clear
         textView.textContainerInset = UIEdgeInsets(top: 0, left: 0, bottom: 8, right: 0)
         textView.accessibilityLabel = "메모"
@@ -91,6 +91,7 @@ final class MemoOverlay: UIView {
         bodyButton.titleLabel?.font = TextStyle.text16.font(min(Theme.scale, 1.2))
         bodyButton.tintColor = Theme.accent
         bodyButton.addAction(UIAction { [weak self] _ in
+            Trace.log("본문 보기 단추 onBody=\(self?.onBody != nil) open=\(self?.isOpen == true) half=\(self?.isHalf == true)")
             if let onBody = self?.onBody { onBody() } else { self?.setHalf(!(self?.isHalf ?? false)) }
         }, for: .touchUpInside)
 
@@ -128,6 +129,7 @@ final class MemoOverlay: UIView {
         addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(drag(_:))))
         let outside = UITapGestureRecognizer(target: self, action: #selector(close))
         outside.cancelsTouchesInView = false
+        outside.addTarget(self, action: #selector(traceOutside))
         addGestureRecognizer(outside)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -341,6 +343,7 @@ final class MemoOverlay: UIView {
 
     /// 다른 창이 이어받아 바로 치운다(저장도 지우기도 하지 않는다)
     func dismissNow() {
+        Trace.log("dismissNow open=\(isOpen) half=\(isHalf) body=\(onBody != nil)")
         keyboardWork?.cancel()
         isOpen = false
         isHidden = true
@@ -351,9 +354,19 @@ final class MemoOverlay: UIView {
 
     /// 끌기는 창의 머리 부분(글 칸 위)에서 아래로, 누르기는 어두운 바깥만(본문 보기의 바깥은 본문)
     override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-        guard gesture.view === self else { return super.gestureRecognizerShouldBegin(gesture) }
+        guard gesture.view === self else {
+            let answer = super.gestureRecognizerShouldBegin(gesture)
+            let on = gesture.view.map { String(describing: type(of: $0)) } ?? "-"
+            Trace.log("손짓 남의것 \(type(of: gesture)) view=\(on) 답=\(answer)")
+            return answer
+        }
         let at = gesture.location(in: self)
-        guard let pan = gesture as? UIPanGestureRecognizer else { return isOpen && !isHalf && at.y < sheet.frame.minY }
+        Trace.log("손짓 \(type(of: gesture)) y=\(Int(at.y)) sheetMinY=\(Int(sheet.frame.minY)) open=\(isOpen) half=\(isHalf)")
+        guard let pan = gesture as? UIPanGestureRecognizer else {
+            let answer = isOpen && !isHalf && at.y < sheet.frame.minY
+            Trace.log("  누르기 답=\(answer)")
+            return answer
+        }
         let v = pan.velocity(in: self)
         guard isOpen, v.y > abs(v.x), at.y >= sheet.frame.minY, at.y < textView.convert(textView.bounds, to: self).minY else { return false }
         // 펼친 성경 글이 맨 위가 아니면 글부터 올린다
@@ -369,7 +382,7 @@ final class MemoOverlay: UIView {
             if !isHalf { dim.alpha = 0.28 * (1 - y / height) }
         case .ended, .cancelled:
             // 놓는 기준은 SheetView와 같다
-            if pan.state == .ended && (y > height * 0.3 || pan.velocity(in: self).y > 800) { close() }
+            if pan.state == .ended && (y > height * 0.3 || pan.velocity(in: self).y > 800) { Trace.log("끌어 닫기"); close() }
             if isOpen {          // 덜 끌었거나 저장에 실패하면 제자리로
                 Motion.sheet.run {
                     self.sheet.transform = .identity
@@ -381,13 +394,18 @@ final class MemoOverlay: UIView {
         }
     }
 
+    @objc private func traceOutside() { Trace.log("바깥 누르기 동작") }
+
     override func accessibilityPerformEscape() -> Bool {
         guard isOpen else { return false }
+        Trace.log("나가기 동작")
         close()
         return true
     }
 
     @objc func close() {
+        Trace.log("close open=\(isOpen) half=\(isHalf) body=\(onBody != nil)")
+        Trace.log("  부른 곳 " + Trace.callers)
         guard isOpen, onClose?() != false else { return }      // 저장에 실패하면 글을 남긴 채 열어 둔다
         isOpen = false
         isUserInteractionEnabled = false        // 닫히는 중에도 본문이 눌리게

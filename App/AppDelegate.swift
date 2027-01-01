@@ -9,6 +9,24 @@ enum Launch {
     }
 }
 
+/// 까닭 찾기용(-trace 파일을 준 시험에서만): 누름과 닫힘의 차례. 글 내용은 적지 않는다. 까닭을 고치면 뺀다.
+enum Trace {
+    private static let url = Launch.value("-trace").map { URL(fileURLWithPath: $0) }
+    private static let start = Date()
+    static var callers: String { Thread.callStackSymbols.dropFirst(2).prefix(5).joined(separator: " | ") }
+    static func log(_ text: @autoclosure () -> String) {
+        guard let url else { return }
+        let line = String(format: "%8.3f ", Date().timeIntervalSince(start)) + text() + "\n"
+        if let file = try? FileHandle(forWritingTo: url) {
+            _ = try? file.seekToEnd()
+            try? file.write(contentsOf: Data(line.utf8))
+            try? file.close()
+        } else {
+            try? Data(line.utf8).write(to: url)
+        }
+    }
+}
+
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
