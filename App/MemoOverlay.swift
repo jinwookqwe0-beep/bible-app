@@ -27,7 +27,7 @@ private final class MemoTextView: UITextView {
 
 /// 메모 창. 아이폰 기본 창이 아니라 같은 화면 위의 덮개다(카드가 본문에서 창으로 이어지게).
 /// "본문 보기"를 누르면 창이 내려가 뒤 본문이 보이고 스크롤된다.
-final class MemoOverlay: UIView {
+final class MemoOverlay: UIView, UIGestureRecognizerDelegate {
     private let dim = UIView()
     private let sheet = UIView()
     private let header = UIView()
@@ -125,10 +125,14 @@ final class MemoOverlay: UIView {
             // 자판이 올라와도 쓰는 칸이 가리지 않는다
             textView.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
         ])
-        addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(drag(_:))))
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(drag(_:)))
         let outside = UITapGestureRecognizer(target: self, action: #selector(close))
         outside.cancelsTouchesInView = false
-        addGestureRecognizer(outside)
+        // delegate를 걸어야 안쪽 뷰를 눌러도 아래 손짓 조건을 묻는다(없으면 단추 누름이 창 닫기가 된다)
+        for gesture in [pan, outside] as [UIGestureRecognizer] {
+            gesture.delegate = self
+            addGestureRecognizer(gesture)
+        }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -358,6 +362,11 @@ final class MemoOverlay: UIView {
         guard isOpen, v.y > abs(v.x), at.y >= sheet.frame.minY, at.y < textView.convert(textView.bounds, to: self).minY else { return false }
         // 펼친 성경 글이 맨 위가 아니면 글부터 올린다
         return !(quoteScroll.contentOffset.y > 0 && quoteScroll.bounds.contains(pan.location(in: quoteScroll)))
+    }
+
+    // 성경 글 칸은 창 끌기가 아니라고 정해진 뒤에 움직인다
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        gesture.view === self && gesture is UIPanGestureRecognizer && other.view === quoteScroll
     }
 
     @objc private func drag(_ pan: UIPanGestureRecognizer) {

@@ -550,6 +550,9 @@ final class UITests: XCTestCase {
         sleep(2)
         text.typeText(words)
         app.buttons["본문 보기"].tap()
+        // 창이 그냥 닫혀도 뒤의 확인이 통과하므로, 본문 보기로 내려간 것을 여기서 본다
+        XCTAssertTrue(app.buttons["넓게 쓰기"].waitForExistence(timeout: 10), "본문 보기로 안 내려감")
+        XCTAssertTrue(app.textViews["메모"].exists, "쓰는 칸이 없음")
         sleep(1)
     }
 
@@ -632,12 +635,44 @@ final class UITests: XCTestCase {
         scrollAbove(app, until: done)
         done.tap()
         XCTAssertTrue(app.staticTexts["메모를 지웠어요"].waitForExistence(timeout: 10), "되돌리기 띠가 없음")
+        XCTAssertTrue(app.buttons["이어서 13장 읽기"].exists, "통독 화면이 아님")     // 띠는 6초라 기다리지 않는다
         shot("ui-memo-emptied-plan")
         app.buttons["되돌리기"].tap()
         sleep(1)
         app.buttons["메모"].tap()
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "옛 메모 글")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), "되돌린 메모가 메모 탭에 없음")
+    }
+
+    /// 메모 창 안을 진짜로 눌러도 창이 남고, 머리를 끌면 닫힌다
+    func testTapsInsideMemoKeepItOpen() {
+        let app = launch(["-demo", "memos-idle", "-store", "ui-inside"])
+        XCTAssertTrue(memoRow(app).waitForExistence(timeout: 90), "메모 목록이 안 뜸")
+        sleep(3)
+        memoRow(app).tap()
+        let resume = app.buttons["이어 쓰기"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 10), "메모 창이 안 뜸")
+        resume.tap()
+        let text = app.textViews["메모"]
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "쓰는 칸이 없음")
+        sleep(2)
+        text.typeText(" 안을 누름")
+        let more = app.buttons["모두 보기"]
+        XCTAssertTrue(more.waitForExistence(timeout: 10), "성경 글이 세 줄을 안 넘음")
+        more.tap()
+        XCTAssertTrue(app.buttons["접기"].waitForExistence(timeout: 10), "안 펼쳐짐")
+        sleep(1)
+        XCTAssertTrue(text.exists, "펼치기를 눌렀는데 창이 닫힘")
+        text.tap()
+        sleep(1)
+        XCTAssertTrue(text.exists && app.buttons["완료"].exists, "쓰는 칸을 눌렀는데 창이 닫힘")
+        shot("ui-memo-inside")
+        let head = app.buttons["완료"].frame.midY
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        origin.withOffset(CGVector(dx: app.frame.width / 2, dy: head))
+            .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: app.frame.width / 2, dy: app.frame.height - 60)))
+        XCTAssertTrue(text.waitForNonExistence(timeout: 10), "끌어도 안 닫힘")
+        XCTAssertTrue(memoRow(app).waitForExistence(timeout: 10) && memoRow(app).label.contains("안을 누름"), "적은 글이 없음")
     }
 
     func testEmptiedMemoCanBeUndoneInMemoTab() {
