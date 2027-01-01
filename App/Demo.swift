@@ -2037,10 +2037,10 @@ extension Demo {
         root.view.subviews.compactMap { $0 as? BubbleView }.first { !$0.isHidden }.flatMap { found(UILabel.self, in: $0)?.attributedText?.string }
     }
 
-    private var toast: ToastView? { found(ToastView.self, in: root.view) }
+    private var rootToast: ToastView? { found(ToastView.self, in: root.view) }
 
     private func pressUndo() async {
-        guard let toast, let undo = found(UIButton.self, in: toast) else { return check(false, "되돌리기 띠 없음") }
+        guard let rootToast, let undo = found(UIButton.self, in: rootToast) else { return check(false, "되돌리기 띠 없음") }
         press(undo)
         await wait(1.2)
     }
@@ -2179,14 +2179,14 @@ extension Demo {
             await wait(1.5)
             check(root.position == nil && root.currentTab == .plan && tallies == [11, 8, 14], "되살림 \(tallies)")
             check(model.lastPlace == ChapterRef(1, 12) && model.startedAt != nil, "자리 \(model.lastPlace.key)")
-            check(toast != nil && model.store?.canUndoRestore == true, "되돌리기 띠가 없거나 이미 못 되돌림")
+            check(rootToast != nil && model.store?.canUndoRestore == true, "되돌리기 띠가 없거나 이미 못 되돌림")
             if scene == "restore-undo" {
                 await pressUndo()
                 check(tallies == [0, 0, 0], "되돌리기 \(tallies)")
             } else if scene == "restore-stale" {
                 try? model.write { try $0.setRead(ChapterRef(1, 12), true) }
                 await wait(1)
-                check(toast == nil && model.store?.canUndoRestore == false, "다른 저장 뒤에도 띠가 남음")
+                check(rootToast == nil && model.store?.canUndoRestore == false, "다른 저장 뒤에도 띠가 남음")
             }
         default: break      // restore-page: 시안 04-되살리기
         }
