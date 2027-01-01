@@ -10,11 +10,12 @@ class SheetPage: UIView {
     private let heading = UILabel()
     private let back: RoundButton
     private let close = RoundButton(.close, label: "닫기", iconSize: 15)
-    private let isFirst: Bool
+    private let isFirst: Bool, headless: Bool
 
-    /// first: 설정의 첫 화면(돌아가는 단추 없이 큰 제목). backName: 돌아가는 단추를 읽는 말
-    init(title: String, first: Bool = false, backName: String = "설정으로") {
+    /// first: 설정의 첫 화면(돌아가는 단추 없이 큰 제목). backName: 돌아가는 단추를 읽는 말. title이 없으면 머리도 없다(되살리기).
+    init(title: String?, first: Bool = false, backName: String = "설정으로") {
         isFirst = first
+        headless = title == nil
         back = RoundButton(.left, label: backName, iconSize: 16)
         super.init(frame: .zero)
         backgroundColor = Theme.bg
@@ -26,19 +27,21 @@ class SheetPage: UIView {
         heading.accessibilityTraits = .header
         scroll.contentInsetAdjustmentBehavior = .never
         scroll.showsVerticalScrollIndicator = false
-        addSubview(heading)
-        if !first {
-            back.addAction(UIAction { [weak self] _ in self?.onBack?() }, for: .touchUpInside)
-            addSubview(back)
+        if !headless {
+            addSubview(heading)
+            if !first {
+                back.addAction(UIAction { [weak self] _ in self?.onBack?() }, for: .touchUpInside)
+                addSubview(back)
+            }
+            close.addAction(UIAction { [weak self] _ in self?.onClose?() }, for: .touchUpInside)
+            addSubview(close)
         }
-        close.addAction(UIAction { [weak self] _ in self?.onClose?() }, for: .touchUpInside)
-        addSubview(close)
         addSubview(scroll)
     }
     required init?(coder: NSCoder) { fatalError() }
 
     /// 머리 아래, 스크롤이 시작하는 y
-    private var top: CGFloat { 45 + 17 * zoom }
+    private var top: CGFloat { headless ? 20 : 45 + 17 * zoom }
 
     func add(_ view: UIView) { scroll.addSubview(view) }
 

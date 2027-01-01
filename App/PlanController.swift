@@ -15,6 +15,7 @@ final class PlanController: UIViewController {
     private let topFade = CAGradientLayer(), bottomFade = CAGradientLayer()
     private var titleLabel = UILabel(), readCount = UILabel(), total = UILabel()
     private let gear = RoundButton(.gear, label: "설정", iconSize: 20)
+    let dueDot = UIView()                   // 갈색 점: 백업한 지 2주가 지남
     private var tracks: [(back: UIView, fill: UIView)] = []
 
     private var rows: [Int: PlanRow] = [:]
@@ -57,6 +58,12 @@ final class PlanController: UIViewController {
         for (tone, track) in zip(Canon.groups.map(\.tone), tracks) { track.fill.backgroundColor = Theme.tone(tone) }
         gear.addAction(UIAction { [weak self] _ in self?.onSettings?() }, for: .touchUpInside)
         view.addSubview(gear)
+        dueDot.backgroundColor = Theme.markInk
+        dueDot.layer.borderWidth = 2
+        dueDot.bounds.size = CGSize(width: 14, height: 14)
+        dueDot.layer.cornerRadius = 7
+        dueDot.isUserInteractionEnabled = false
+        view.addSubview(dueDot)
         makeHeadLabels()
         NotificationCenter.default.addObserver(self, selector: #selector(changed), name: .modelChanged, object: model)
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) {
@@ -83,6 +90,9 @@ final class PlanController: UIViewController {
         let size = view.bounds.size, safe = view.safeAreaInsets.top
         headBack.frame = CGRect(x: 0, y: 0, width: size.width, height: safe + 96)
         gear.center = CGPoint(x: size.width - 38, y: safe + 22)
+        dueDot.center = CGPoint(x: gear.center.x + 14, y: gear.center.y - 13)
+        dueDot.layer.borderColor = Theme.bg.resolvedColor(with: traitCollection).cgColor
+        refreshDue()
         layoutHeadLabels()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -143,11 +153,18 @@ final class PlanController: UIViewController {
 
     /// 안 보이는 동안에는 다시 그리지 않는다(들어올 때 앞 상태에서 움직인다)
     @objc private func changed() {
+        refreshDue()
         guard shown, drawn != nil else { return }
         work?.cancel()
         let newDay = drawnDay != model.store?.todayKey ?? ""
         apply(layout(), animated: !newDay)
         if newDay { scrollToToday() }
+    }
+
+    func refreshDue() {
+        let due = model.store.map { BackupTime.due(lastExport: $0.lastExport?.at, started: model.startedAt, now: $0.now) } ?? false
+        dueDot.isHidden = !due
+        gear.accessibilityValue = due ? "백업할 때가 지났어요" : nil
     }
 
     func willShow(_ entrance: Entrance) {

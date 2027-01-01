@@ -12,6 +12,7 @@ final class SheetView: UIView, UIGestureRecognizerDelegate {
     private let dimAmount: CGFloat
     private(set) var isOpen = false
     var onClose: (() -> Void)?
+    var current: UIView? { pages.last }         // 지금 보이는 화면
 
     /// top: 창이 시작하는 화면 y(없으면 안전 영역 위). height를 주면 아래에서 그만큼만.
     @discardableResult

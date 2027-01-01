@@ -11,12 +11,15 @@ final class RootController: UIViewController {
     private let note = BubbleView(frame: .zero)
     private(set) var currentTab = Tab.plan
     private(set) var barHidden = false
-    private(set) var sheet: SheetView?
+    var sheet: SheetView?
+    weak var backupPage: BackupPage?
+    weak var restorePage: SheetPage?
+    weak var restoreToast: ToastView?
     private(set) var find: FindView?
     private(set) var panel: SettingsPanel?      // 설정 창의 첫 화면
     private(set) var textSheet: SheetView?      // 설정 위에 하나 더 올린 글자와 화면
     private(set) var position: PositionView?    // 읽은 곳을 고르는 화면
-    private let files = FilePicker()
+    let files = FilePicker()
     private(set) var findSeconds = 0.0      // 고르기 창을 만드는 데 걸린 시간(시연)
     private(set) var findParts = ""
     /// 장 칸 길게 누르기: 고르기 창 안의 띠와 통독 화면의 띠
@@ -66,6 +69,7 @@ final class RootController: UIViewController {
         plan.onRead = { [weak self] in self?.openText($0, plan: true) }
         plan.onBook = { [weak self] in self?.openSearch(book: $0) }
         plan.onSettings = { [weak self] in self?.openSettings() }
+        NotificationCenter.default.addObserver(self, selector: #selector(dropStaleUndo), name: .modelChanged, object: model)
         // 기록이 하나도 없는 첫 실행에만. 그 밖에는 지난 때를 적어 두어 나중에도 안 나온다.
         if model.startedAt == nil {
             if model.store?.status == .firstRun {
@@ -210,6 +214,7 @@ final class RootController: UIViewController {
         content.position.addAction(UIAction { [weak self] _ in self?.openPosition(fix: true) }, for: .touchUpInside)
         content.text.addAction(UIAction { [weak self] _ in self?.openTextSettings() }, for: .touchUpInside)
         content.info.addAction(UIAction { [weak self] _ in self?.openInfo() }, for: .touchUpInside)
+        content.backup.addAction(UIAction { [weak self] _ in self?.openBackup() }, for: .touchUpInside)
         sheet.onClose = { [weak self] in self?.panel = nil }
         self.sheet = sheet
         panel = content
@@ -222,7 +227,7 @@ final class RootController: UIViewController {
         page.onBack = { [weak sheet] in sheet?.pop() }
         page.onClose = { [weak sheet] in sheet?.close() }
         page.onResize = { [weak self, weak sheet, weak page] in
-            guard let self, let page else { return }
+            guard let self, let page, sheet?.current === page else { return }
             sheet?.resize(page.fitHeight(self.view.bounds.width))
         }
         page.onFile = { [weak self] in
@@ -256,6 +261,7 @@ final class RootController: UIViewController {
         content.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         content.onClose = { [weak self] in self?.closePosition() }
         content.onDone = { [weak self] in self?.start(through: $0, fix: fix) }
+        content.onRestore = { [weak self] in self?.pickBackup() }
         view.addSubview(content)
         position = content
         sheet?.accessibilityElementsHidden = true       // 덮인 설정 창은 읽지 않는다
@@ -281,7 +287,7 @@ final class RootController: UIViewController {
 
     /// 고른 곳을 저장하고 통독이 오른쪽에서 들어온다
     private func start(through: ChapterRef?, fix: Bool) {
-        guard let content = position else { return }
+        guard position != nil else { return }
         plan.didHide()          // 덮인 채로는 다시 그리지 않고, 들어올 때 새 모양으로
         var undo: Store.ReadUndo?
         do { try model.write { undo = try $0.correctPosition(through: through) } }
@@ -298,6 +304,18 @@ final class RootController: UIViewController {
             model.startedAt = model.store?.now
         }
         sheet?.remove()         // 덮여 있어 안 보인다
+        enterPlan { [weak self] in
+            guard let self, fix, let undo else { return }
+            ToastView.show("읽은 곳을 바꿨어요", in: self.view) { [weak self] in
+                do { try self?.model.write { try $0.undo(undo) } }
+                catch { self?.showNote("저장하지 못했어요") }
+            }
+        }
+    }
+
+    /// 덮은 화면이 왼쪽으로 나가고 통독이 오른쪽에서 "차분"하게 들어온다
+    func enterPlan(done: @escaping () -> Void) {
+        guard let content = position else { return }
         position = nil
         content.isUserInteractionEnabled = false
         plan.willShow(.slide)
@@ -307,14 +325,10 @@ final class RootController: UIViewController {
         Motion.calm.run(fromCurrent: false, {
             incoming.forEach { $0.transform = .identity }
             if Theme.reduceMotion { content.alpha = 0 } else { content.transform = CGAffineTransform(translationX: -width, y: 0) }
-        }, done: { [weak self] _ in
+        }, done: { _ in
             content.removeFromSuperview()
             UIAccessibility.post(notification: .screenChanged, argument: nil)
-            guard let self, fix, let undo else { return }
-            ToastView.show("읽은 곳을 바꿨어요", in: self.view) { [weak self] in
-                do { try self?.model.write { try $0.undo(undo) } }
-                catch { self?.showNote("저장하지 못했어요") }
-            }
+            done()
         })
     }
 

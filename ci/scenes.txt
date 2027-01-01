@@ -208,3 +208,27 @@
 8 shot  info-back           -                  info-back
 8 shot  info-change         -                  info-change
 8 shot  info-empty          -                  info-empty
+8 shot  backup-page         04-백업              backup-page
+8 shot  backup-page-dark    -                  backup-page    -theme dark
+8 shot  backup-page-big     -                  backup-page    -scale 1.35
+8 shot  backup-none         04-백업-아직없음         backup-none
+8 shot  backup-due          -                  backup-due
+8 shot  backup-done         -                  backup-done
+8 shot  backup-same         -                  backup-same
+8 shot  backup-bad          -                  backup-bad
+8 shot  backup-round        -                  backup-round
+8 video backup-video        -                  backup-video   -delay 3
+8 shot  restore-page        04-되살리기            restore-page
+8 shot  restore-page-dark   -                  restore-page   -theme dark
+8 shot  restore-page-big    -                  restore-page   -scale 1.35
+8 shot  restore-cancel      -                  restore-cancel
+8 shot  restore-done        04-되살린뒤            restore-done
+8 shot  restore-undo        -                  restore-undo
+8 shot  restore-stale       -                  restore-stale
+8 shot  restore-copies      -                  restore-copies
+8 shot  differ-page         04-서로다를때           differ-page
+8 shot  differ-page-dark    04-서로다를때-어둡게       differ-page    -theme dark
+8 shot  differ-page-big     06-큰글자-서로다를때       differ-page    -scale 1.35
+8 shot  differ-merge        -                  differ-merge
+8 shot  differ-theirs       -                  differ-theirs
+8 shot  differ-mine         -                  differ-mine

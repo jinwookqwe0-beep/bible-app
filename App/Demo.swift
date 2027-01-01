@@ -35,7 +35,8 @@ final class Demo {
         let model = AppModel(records: records, text: textFolder, defaults: defaults, clock: { clock.now }, calendar: seoul)
         if !keep { model.lastPlace = ChapterRef(8, 1) }
         // 빈 폴더로 켜므로 처음 화면이 다 가린다. 처음 화면 장면만 그대로 둔다.
-        if !keep && !scene.hasPrefix("first") { model.startedAt = Int(now.timeIntervalSince1970 * 1000) }
+        let fresh = scene.hasPrefix("first") || scene.hasPrefix("restore")
+        if !keep && !fresh { model.startedAt = Int(now.timeIntervalSince1970 * 1000) }
         let library = model.library
         model.loadText {
             if scene == "loading" { Thread.sleep(forTimeInterval: 6) }
@@ -75,7 +76,7 @@ final class Demo {
                 if scene == "open-early" { root.openText(ChapterRef(8, 1), verse: 15) }     // 본문을 읽기 전에
                 await waitForText()
                 let stays = ["parts", "tab-plan", "tab-memo", "sheet", "sheet-push", "missing-home", "open-early"]
-                let covered = ["first", "settings-menu", "info"].contains { scene.hasPrefix($0) }
+                let covered = ["first", "settings-menu", "info", "backup", "restore", "differ"].contains { scene.hasPrefix($0) }
                 if !covered && !stays.contains(scene) && !scene.hasPrefix("home") && !scene.hasPrefix("memos") { root.select(.bible) }
                 await wait(Double(Launch.value("-delay") ?? "") ?? 1.5)
                 await run()
@@ -159,6 +160,9 @@ final class Demo {
         if scene.hasPrefix("first") { return await firstScreen() }
         if scene.hasPrefix("settings-menu") { return await settingsMenu() }
         if scene.hasPrefix("info") { return await infoScene() }
+        if scene.hasPrefix("backup") { return await backupScene() }
+        if scene.hasPrefix("restore") { return await restoreScene() }
+        if scene.hasPrefix("differ") { return await differScene() }
         if scene == "open-early" { return await openEarly() }
         switch scene {
         case "parts", "idle", "read", "tab-plan": break
@@ -1949,6 +1953,272 @@ extension Demo {
             check(model.scripture?.verseCount == before && page.texts == [DemoText.credit, ""], "잘못된 파일이 본문을 바꿈")
             check(root.view.subviews.contains { $0 is BubbleView && !$0.isHidden } && root.view.subviews.last is BubbleView, "까닭이 창 위에 안 보임")
         default: break
+        }
+    }
+}
+
+// MARK: 백업과 되살리기
+
+extension Demo {
+    /// 두 쪽이 같이 가진 것: 메모 7, 칠 10, 창세기 9장까지
+    nonisolated private static func common(_ store: Store) throws {
+        for i in 1...7 { _ = try store.addMemo([Ref(1, 1, i)], "같이 \(i)") }
+        try store.paint((1...10).map { Ref(2, 1, $0) })
+        try store.correctPosition(through: ChapterRef(1, 9))
+    }
+
+    /// 이 폰 쪽에만: 메모 1, 칠 4, 10·11장 → 메모 8, 칠 14, 11장
+    nonisolated private static func mine(_ store: Store) throws {
+        _ = try store.addMemo([Ref(4, 1, 1)], "폰")
+        try store.paint((1...4).map { Ref(4, 1, $0) })
+        try store.setReads([ChapterRef(1, 10): true, ChapterRef(1, 11): true])
+    }
+
+    /// 백업 쪽에만: 메모 2, 칠 2 → 메모 9, 칠 12, 9장
+    nonisolated private static func theirs(_ store: Store) throws {
+        _ = try store.addMemo([Ref(3, 1, 1)], "백업 1")
+        _ = try store.addMemo([Ref(3, 1, 2)], "백업 2")
+        try store.paint([Ref(3, 1, 1), Ref(3, 1, 2)])
+    }
+
+    /// 멈춘 시계를 seconds만큼 앞으로 돌려 놓고 한다
+    @discardableResult
+    private func earlier<T>(_ seconds: Double, _ body: () throws -> T) rethrows -> T {
+        let now = clock.now
+        clock.now = now.addingTimeInterval(-seconds)
+        defer { clock.now = now }
+        return try body()
+    }
+
+    /// 이 폰의 기록: 공통(어제) + 폰 것(한 시간 전)
+    private func phoneRecords() {
+        guard let calendar = model.store?.calendar else { return }
+        do {
+            let seed = try Store(folder: tempFolder(), clock: { [clock] in clock.now }, calendar: calendar)
+            let shared = try earlier(100_000) { () -> Data in try Self.common(seed); return try seed.export() }
+            try earlier(3600) {
+                try model.write { try $0.importBackup(shared) }
+                try model.write { try Self.mine($0) }
+            }
+        } catch { check(false, "기록을 못 만듦 \(error)") }
+    }
+
+    private func tempFolder() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("demo-other-\(UUID().uuidString)")
+    }
+
+    /// 다른 폰에서 만든 백업 파일. ago초 전에 내보냈다.
+    private func backupFile(_ builds: [(Store) throws -> Void], ago: Double = 39_660) -> URL {
+        do {
+            let other = try earlier(100_000) { () -> Store in
+                let store = try Store(folder: tempFolder(), clock: { [clock] in clock.now }, calendar: model.store?.calendar ?? .current)
+                try builds.first?(store)
+                return store
+            }
+            return try earlier(ago) {
+                for build in builds.dropFirst() { try build(other) }
+                let data = try other.export()
+                return file(data)
+            }
+        } catch {
+            check(false, "백업 파일을 못 만듦 \(error)")
+            return file(Data())
+        }
+    }
+
+    private var recordsBytes: Data? { model.store.flatMap { try? Data(contentsOf: $0.folder.appendingPathComponent("records.json")) } }
+
+    private var tallies: [Int] {
+        let c = model.store?.records.counts ?? Records.Counts()
+        return [c.chapters, c.memos, c.highlights]
+    }
+
+    private var noteText: String? {
+        root.view.subviews.compactMap { $0 as? BubbleView }.first { !$0.isHidden }.flatMap { found(UILabel.self, in: $0)?.attributedText?.string }
+    }
+
+    private var toast: ToastView? { found(ToastView.self, in: root.view) }
+
+    private func pressUndo() async {
+        guard let toast, let undo = found(UIButton.self, in: toast) else { return check(false, "되돌리기 띠 없음") }
+        press(undo)
+        await wait(1.2)
+    }
+
+    private func openBackupScreen() async -> BackupPage? {
+        root.openSettings()
+        await wait(1.2)
+        guard let panel = root.panel else { check(false, "설정이 안 뜸"); return nil }
+        press(panel.backup)
+        await wait(1.2)
+        guard let page = root.backupPage else { check(false, "백업 화면 없음"); return nil }
+        return page
+    }
+
+    private func backupScene() async {
+        if scene == "backup-ui" { return }                      // 손짓 시험이 누른다
+        if scene == "backup-none" {
+            guard let page = await openBackupScreen() else { return }
+            check(page.texts == ["아직 백업이 없어요"] && !page.first.isHidden && page.export.isHidden, "백업 없는 모습 \(page.texts)")
+            return
+        }
+        phoneRecords()
+        if scene == "backup-due" || scene == "backup-done" {
+            earlier(15 * 86400) { try? model.store?.didExport() }
+            model.startedAt = (model.store?.now ?? 0) - 30 * 86_400_000
+            root.plan.refreshDue()
+            await wait(0.5)
+            check(!root.plan.dueDot.isHidden, "2주가 지났는데 점이 없음")
+            if scene == "backup-due" { return }
+        } else if scene != "backup-round" {
+            earlier(9060) { try? model.store?.didExport() }
+        }
+        let want = ["오늘 오전 7:10", "창세기 11장까지", "메모 8개, 칠한 절 14곳"]
+        switch scene {
+        case "backup-done":
+            guard let page = await openBackupScreen() else { return }
+            check(page.texts.first == "2월 26일", "옛 백업 때 \(page.texts)")
+            let old = model.store?.lastExport
+            // 고르기 창을 취소한 것: 때는 그대로, 임시 파일은 지움
+            guard let temp = root.makeExportFile() else { return check(false, "내보낼 파일 없음") }
+            check(temp.lastPathComponent == "성경 백업 2027-03-13 0941.json", "파일 이름 \(temp.lastPathComponent)")
+            root.dropExportFile()
+            check(model.store?.lastExport == old && !FileManager.default.fileExists(atPath: temp.path), "취소했는데 바뀜")
+            // 저장에 성공한 것: 고른 뒤의 함수
+            guard let saved = root.makeExportFile() else { return check(false, "내보낼 파일 없음") }
+            root.exported()
+            await wait(1)
+            check(page.texts.first == "오늘 오전 9:41" && root.panel?.backup.valueText == "오늘 오전 9:41", "새로 고침 \(page.texts)")
+            check(root.plan.dueDot.isHidden && !FileManager.default.fileExists(atPath: saved.path), "점이나 임시 파일이 남음")
+        case "backup-same":
+            guard await openBackupScreen() != nil, let data = try? model.store?.export() else { return check(false, "백업 화면 없음") }
+            let bytes = recordsBytes
+            root.pickedBackup(file(data))
+            await wait(1)
+            check(noteText == "이 폰과 백업이 같아요" && recordsBytes == bytes && root.restorePage == nil, "같은 백업 \(noteText ?? "없음")")
+        case "backup-bad":
+            guard await openBackupScreen() != nil else { return }
+            let bytes = recordsBytes, last = model.store?.lastExport
+            let bad: [(URL, String)] = [
+                (file(Data("hello".utf8)), "백업 파일이 아니에요. 다른 파일을 골라 주세요."),
+                (file(DemoText.data()), "백업 파일이 아니에요. 다른 파일을 골라 주세요."),
+                (file(Data("{\"version\":99}".utf8)), "더 새로운 앱에서 만든 백업이에요. 앱을 먼저 새 판으로 바꿔 주세요."),
+                (tempFolder(), "파일을 읽지 못했어요."),
+            ]
+            for (url, message) in bad {
+                root.pickedBackup(url)
+                await wait(0.5)
+                check(noteText == message, "까닭 \(noteText ?? "없음")")
+                check(recordsBytes == bytes && model.store?.lastExport == last && root.restorePage == nil, "잘못된 파일이 바꿈: \(message)")
+            }
+        case "backup-round":
+            // 시연 나-6: 내보내기 → 비우기 → 되살리기 → 같음 → 되돌리기 → 빔
+            try? model.write { try $0.setLine(Ref(2, 1, 1), "한 줄"); try $0.setPerDay(2) }
+            guard await openBackupScreen() != nil, let temp = root.makeExportFile(), let data = try? Data(contentsOf: temp),
+                  let made = model.store?.records, let calendar = model.store?.calendar,
+                  let blank = try? Store(folder: tempFolder(), calendar: calendar).export() else { return check(false, "내보내기 실패") }
+            let copy = file(data)
+            root.exported()
+            try? model.write { try $0.importBackup(blank, backupOnly: true) }
+            await wait(0.5)
+            check(tallies == [0, 0, 0] && model.store?.perDay == 1, "안 비워짐 \(tallies)")
+            root.pickedBackup(copy)
+            await wait(1)
+            guard let page = root.restorePage as? RestorePage else { return check(false, "되살리기 화면 없음") }
+            press(page.restore)
+            await wait(1.5)
+            let now = model.store?.records
+            check(now?.reads == made.reads && now?.highlights == made.highlights && now?.lines == made.lines
+                  && now?.memos == made.memos && model.store?.perDay == 2, "되살린 것이 다름 \(tallies)")
+            await pressUndo()
+            check(tallies == [0, 0, 0] && model.store?.perDay == 1, "되돌려도 안 비워짐 \(tallies)")
+        case "backup-video":
+            root.openSettings()
+            await wait(1.5)
+            guard let panel = root.panel else { return check(false, "설정이 안 뜸") }
+            press(panel.backup)
+            await wait(2)
+            _ = root.sheet?.accessibilityPerformEscape()
+            await wait(2)
+        default:    // backup-page: 시안 04-백업
+            guard let page = await openBackupScreen() else { return }
+            check(page.texts == want && !page.export.isHidden && page.first.isHidden && root.plan.dueDot.isHidden, "백업 화면 \(page.texts)")
+        }
+    }
+
+    /// 새로 깐 앱(처음 화면)에서 되살리기
+    private func restoreScene() async {
+        guard let view = root.position else { return check(false, "처음 화면이 안 뜸") }
+        let url: URL
+        if scene == "restore-copies" {
+            // 기록 폴더의 사본(copies)도 같은 길로 되살아난다
+            let folder = tempFolder()
+            let other = try? Store(folder: folder, clock: { [clock] in clock.now }, calendar: model.store?.calendar ?? .current)
+            if let other { try? Self.common(other); try? Self.mine(other) }
+            let copies = folder.appendingPathComponent("copies")
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: copies.path)) ?? []
+            guard let day = names.first(where: { $0.hasPrefix("day-") }) else { return check(false, "사본 없음 \(names)") }
+            url = copies.appendingPathComponent(day)
+        } else {
+            url = backupFile([Self.common, Self.mine])
+        }
+        let bytes = recordsBytes
+        root.pickedBackup(url)
+        await wait(1.2)
+        guard let page = root.restorePage as? RestorePage else { return check(false, "되살리기 화면 없음") }
+        check(page.tally.texts == ["창세기 11장까지", "메모 8개, 칠한 절 14곳"], "들어올 것 \(page.tally.texts)")
+        check(recordsBytes == bytes && model.startedAt == nil && view.accessibilityElementsHidden, "고르기만 했는데 바뀜")
+        check(page.cancel.title(for: .normal) == "새로 시작하기", "처음 화면의 단추")
+        switch scene {
+        case "restore-cancel":
+            press(page.cancel)
+            await wait(1.2)
+            check(root.position === view && !view.accessibilityElementsHidden && root.sheet?.isOpen != true && tallies == [0, 0, 0], "처음 화면으로 안 돌아옴")
+        case "restore-done", "restore-copies", "restore-undo", "restore-stale":
+            press(page.restore)
+            await wait(1.5)
+            check(root.position == nil && root.currentTab == .plan && tallies == [11, 8, 14], "되살림 \(tallies)")
+            check(model.lastPlace == ChapterRef(1, 12) && model.startedAt != nil, "자리 \(model.lastPlace.key)")
+            check(toast != nil && model.store?.canUndoRestore == true, "되돌리기 띠가 없거나 이미 못 되돌림")
+            if scene == "restore-undo" {
+                await pressUndo()
+                check(tallies == [0, 0, 0], "되돌리기 \(tallies)")
+            } else if scene == "restore-stale" {
+                try? model.write { try $0.setRead(ChapterRef(1, 12), true) }
+                await wait(1)
+                check(toast == nil && model.store?.canUndoRestore == false, "다른 저장 뒤에도 띠가 남음")
+            }
+        default: break      // restore-page: 시안 04-되살리기
+        }
+    }
+
+    /// 이 폰과 백업이 다를 때(설정에서)
+    private func differScene() async {
+        phoneRecords()
+        let url = backupFile([Self.common, Self.theirs])
+        guard await openBackupScreen() != nil else { return }
+        let bytes = recordsBytes
+        root.pickedBackup(url)
+        await wait(1.2)
+        guard let page = root.restorePage as? DifferPage, let sheet = root.sheet else { return check(false, "견주는 화면 없음") }
+        check(page.rows.prefix(3).map { $0.accessibilityLabel ?? "" } == [
+            "읽은 곳, 이 폰 11장, 백업 9장, 합치면 11장", "메모, 이 폰 8개, 백업 9개, 합치면 10개", "칠한 절, 이 폰 14곳, 백업 12곳, 합치면 16곳",
+        ] || Theme.scale > 1, "견주는 줄 \(page.rows.map { $0.accessibilityLabel ?? "" })")
+        check(page.keepMine.accessibilityValue == "백업에만 있는 메모 2개, 칠한 절 2곳이 빠져요", "폰 것만 \(page.keepMine.accessibilityValue ?? "")")
+        check(page.keepBackup.accessibilityValue == "이 폰에만 있는 읽은 장 2개, 메모 1개, 칠한 절 4곳이 빠져요", "백업 것만 \(page.keepBackup.accessibilityValue ?? "")")
+        check(recordsBytes == bytes, "고르기만 했는데 바뀜")
+        switch scene {
+        case "differ-merge", "differ-theirs":
+            press(scene == "differ-merge" ? page.merge : page.keepBackup)
+            await wait(1.5)
+            check(!sheet.isOpen && tallies == (scene == "differ-merge" ? [11, 10, 16] : [9, 9, 12]), "고른 뒤 \(tallies)")
+            await pressUndo()
+            check(tallies == [11, 8, 14], "되돌리기 \(tallies)")
+        case "differ-mine":
+            press(page.keepMine)
+            await wait(1.2)
+            check(sheet.isOpen && sheet.current === root.backupPage && recordsBytes == bytes, "이 폰 것만: 바뀌었거나 안 닫힘")
+        default: break      // differ-page: 시안 04-서로다를때
         }
     }
 }

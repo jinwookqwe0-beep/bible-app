@@ -341,6 +341,50 @@ final class UITests: XCTestCase {
         XCTAssertFalse(app.buttons["창세기 1장부터 시작"].waitForExistence(timeout: 3), "처음 화면이 다시 뜸")
     }
 
+    /// 설정 → 백업 → 파일로 내보내기까지 가서 시스템 고르기 창을 띄운다
+    private func openExportPicker(_ store: String) -> XCUIApplication {
+        let app = launch(["-demo", "backup-ui", "-store", store])
+        XCTAssertTrue(app.buttons["설정"].waitForExistence(timeout: 90), "통독이 안 뜸")
+        sleep(2)
+        app.buttons["설정"].tap()
+        let row = app.buttons["백업"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "설정이 안 뜸")
+        row.tap()
+        let export = app.buttons["파일로 내보내기"]
+        XCTAssertTrue(export.waitForExistence(timeout: 10), "백업 화면이 안 뜸")
+        sleep(1)
+        export.tap()
+        return app
+    }
+
+    private func button(_ app: XCUIApplication, _ labels: [String]) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
+    }
+
+    /// 진짜 고르기 창을 취소하면 "마지막 백업"은 그대로다
+    func testExportCancelKeepsLastBackup() {
+        let app = openExportPicker("ui-export-cancel")
+        let cancel = button(app, ["Cancel", "취소"])
+        XCTAssertTrue(cancel.waitForExistence(timeout: 30), "고르기 창이 안 뜸")
+        shot("ui-export-picker")
+        cancel.tap()
+        XCTAssertTrue(app.staticTexts["아직 백업이 없어요"].waitForExistence(timeout: 10), "취소했는데 백업한 것으로 남음")
+    }
+
+    /// 진짜 저장도 한 번 해 본다. 시뮬레이터의 고르기 창에서 저장 단추를 못 누르면 건너뛴다(시연 backup-done이 대신한다).
+    func testExportSave() throws {
+        let app = openExportPicker("ui-export-save")
+        let save = button(app, ["Save", "저장"])
+        let found = save.waitForExistence(timeout: 30)
+        shot("ui-export-save-picker")
+        try XCTSkipUnless(found && save.isEnabled, "고르기 창의 저장 단추를 못 누름")
+        save.tap()
+        let replace = button(app, ["Replace", "대치"])
+        if replace.waitForExistence(timeout: 3) { replace.tap() }
+        XCTAssertTrue(app.staticTexts["마지막 백업"].waitForExistence(timeout: 15), "저장했는데 백업한 때가 안 남음")
+        shot("ui-export-saved")
+    }
+
     func testPlainLaunchHasNoDemoText() {
         let app = launch([])
         // 새로 깐 앱이면 처음 화면이 먼저 나온다

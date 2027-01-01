@@ -5,6 +5,8 @@ import UIKit
 final class PositionView: UIView {
     var onDone: ((ChapterRef?) -> Void)?    // 이 장까지 읽음으로 저장(nil이면 모두 안 읽음)
     var onClose: (() -> Void)?              // 바꾸지 않고 닫기(고치기)
+    var onRestore: (() -> Void)?            // 백업에서 되살리기(처음 켰을 때)
+    let restore = PressButton(type: .system)
 
     private(set) var pick: PositionPick
     private let model: AppModel
@@ -35,6 +37,12 @@ final class PositionView: UIView {
         if fix {
             close.addAction(UIAction { [weak self] _ in self?.onClose?() }, for: .touchUpInside)
             addSubview(close)
+        } else {
+            restore.setTitle("백업에서 되살리기", for: .normal)
+            restore.titleLabel?.font = TextStyle.strong16.font(z)
+            restore.setTitleColor(Theme.accent, for: .normal)
+            restore.addAction(UIAction { [weak self] _ in self?.onRestore?() }, for: .touchUpInside)
+            addSubview(restore)
         }
         showButton()
         NotificationCenter.default.addObserver(self, selector: #selector(changed), name: .modelChanged, object: model)
@@ -96,6 +104,8 @@ final class PositionView: UIView {
         CATransaction.commit()
         button.frame = CGRect(x: 20, y: by, width: w - 40, height: 54)
         close.center = CGPoint(x: w - 38, y: top + 14)
+        restore.bounds.size = CGSize(width: restore.intrinsicContentSize.width + 40, height: 48)
+        restore.center = CGPoint(x: w / 2, y: by + 84)
     }
 
     override func accessibilityPerformEscape() -> Bool {
