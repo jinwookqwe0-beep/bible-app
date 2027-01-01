@@ -94,6 +94,14 @@ enum BackupTime {
         return c.year == g.component(.year, from: now) ? day : "\(c.year!)년 \(day)"
     }
 
+    /// 내보낼 파일 이름: "성경 백업 2027-01-01 0710.json"
+    static func fileName(now: Date, calendar: Calendar) -> String {
+        var g = Calendar(identifier: .gregorian)
+        g.timeZone = calendar.timeZone
+        let c = g.dateComponents([.year, .month, .day, .hour, .minute], from: now)
+        return String(format: "성경 백업 %04d-%02d-%02d %02d%02d.json", c.year!, c.month!, c.day!, c.hour!, c.minute!)
+    }
+
     /// 마지막으로 내보낸 때(없으면 처음 시작한 때)부터 2주가 지났는가
     static func due(lastExport: Int?, started: Int?, now: Int) -> Bool {
         (lastExport ?? started).map { now - $0 >= 14 * 86_400_000 } ?? false

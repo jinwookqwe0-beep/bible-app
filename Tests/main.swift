@@ -1047,6 +1047,7 @@ do {
     check(text(day(2026, 12, 31, 22, 40), now, short: true) == "어제 오후" && text(day(2027, 1, 1, 7), now, short: true) == "오늘 오전", "짧게")
     check(text(day(2026, 12, 28, 9), now) == "2026년 12월 28일" && text(day(2026, 12, 28, 9), day(2026, 12, 31, 9)) == "12월 28일", "올해와 지난해")
 
+    check(BackupTime.fileName(now: day(2027, 1, 1, 7, 10), calendar: cal) == "성경 백업 2027-01-01 0710.json", "파일 이름")
     let two = 14 * 86_400_000
     check(!BackupTime.due(lastExport: 1000, started: 0, now: 999 + two) && BackupTime.due(lastExport: 1000, started: 0, now: 1000 + two), "2주(백업)")
     check(!BackupTime.due(lastExport: nil, started: 1000, now: 999 + two) && BackupTime.due(lastExport: nil, started: 1000, now: 1000 + two), "2주(처음부터)")
@@ -1082,9 +1083,10 @@ do {
         try phone.setReads([c(1, 10): true, c(1, 11): true])
     }
     let p = must { try phone.preview(file) }
-    check(p.kind == .differ && [p.mine.memos, p.backup.memos, p.merged.memos] == [8, 9, 10]
-          && [p.mine.highlights, p.backup.highlights, p.merged.highlights] == [14, 12, 16]
-          && [p.mine.chapters, p.backup.chapters, p.merged.chapters] == [11, 9, 11], "견주는 수")
+    // 숫자 배열끼리 견주면 컴파일러가 형을 못 정한다(IndexPath 등): 수 묶음으로 견준다
+    check(p.kind == .differ && [p.mine, p.backup, p.merged]
+          == [Records.Counts(chapters: 11, memos: 8, highlights: 14), Records.Counts(chapters: 9, memos: 9, highlights: 12),
+              Records.Counts(chapters: 11, memos: 10, highlights: 16)], "견주는 수")
     check([p.minePosition.text, p.backupPosition.text, p.mergedPosition.text] == ["창세기 11장까지", "창세기 9장까지", "창세기 11장까지"], "견주는 자리")
     check(p.savedAt == savedAt && p.mineChanged == phone.now && p.backupChanged! < p.mineChanged!, "백업한 때와 바뀐 때")
     check(Records.droppedText(p.droppedKeepingMine, lines: p.droppedLinesKeepingMine, only: "백업에만")
