@@ -158,3 +158,20 @@
 6 video find-sheet-video -                      find-sheet-video -delay 3
 6 video find-pick-video -                      find-pick-video -delay 3
 6 video find-119-video -                      find-119-video -delay 3
+7 shot  memos              05-메모모아보기            memos
+7 shot  memos-dark         -                    memos-dark         -theme dark
+7 shot  memos-big          -                    memos-big          -scale 1.35
+7 shot  memos-bible        05-메모-성경순            memos-bible
+7 shot  memos-empty        05-메모없음              memos-empty
+7 shot  memos-filter       -                    memos-filter
+7 shot  memos-filter-empty -                    memos-filter-empty
+7 shot  memos-view         -                    memos-view
+7 shot  memos-gone         05-지운뒤-메모            memos-gone
+7 shot  memos-undo         -                    memos-undo
+7 shot  memos-paint        -                    memos-paint
+7 shot  memos-open-body    -                    memos-open-body
+7 shot  memos-resign       -                    memos-resign
+7 shot  memos-body         -                    memos-body
+7 shot  memos-body-done    -                    memos-body-done
+7 shot  memos-body-blank   -                    memos-body-blank
+7 shot  memos-body-fail    -                    memos-body-fail    -store memo-fail

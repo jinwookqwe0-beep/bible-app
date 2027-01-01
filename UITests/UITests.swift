@@ -244,6 +244,49 @@ final class UITests: XCTestCase {
         XCTAssertTrue(chapter(app, "창세기 12장").waitForExistence(timeout: 10), "결과가 안 열림")
     }
 
+    private func memoRow(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "메모. 룻은")).firstMatch
+    }
+
+    /// 메모 탭에서 이어 쓰고, 완료를 누르지 않은 채 홈으로 나갔다가 강제로 꺼도 남는다
+    func testMemoSurvivesKill() {
+        var app = launch(["-demo", "memos-idle", "-store", "ui-memo"])
+        XCTAssertTrue(memoRow(app).waitForExistence(timeout: 90), "메모 목록이 안 뜸")
+        sleep(3)
+        memoRow(app).tap()
+        let resume = app.buttons["이어 쓰기"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 10), "메모 창이 안 뜸")
+        resume.tap()
+        let text = app.textViews["메모"]
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "쓰는 칸이 없음")
+        sleep(2)
+        text.typeText(" 남는 말")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.terminate()
+        app = launch(["-demo", "memos-idle", "-store", "ui-memo", "-keep", "1"])
+        XCTAssertTrue(memoRow(app).waitForExistence(timeout: 90), "다시 켠 뒤 목록이 안 뜸")
+        XCTAssertTrue(memoRow(app).label.contains("남는 말"), "쓰던 글이 안 남음: \(memoRow(app).label)")
+        shot("ui-memo-kept")
+    }
+
+    func testMemoOrderStays() {
+        var app = launch(["-demo", "memos-idle", "-store", "ui-order"])
+        let recent = app.buttons["순서, 최근 순"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 90), "순서 단추가 없음")
+        sleep(3)
+        recent.tap()
+        let bible = app.buttons["성경 순"]
+        XCTAssertTrue(bible.waitForExistence(timeout: 10), "순서 메뉴가 안 뜸")
+        sleep(1)
+        shot("ui-memo-order")
+        bible.tap()
+        XCTAssertTrue(app.buttons["순서, 성경 순"].waitForExistence(timeout: 10), "순서가 안 바뀜")
+        app.terminate()
+        app = launch(["-demo", "memos-idle", "-store", "ui-order", "-keep", "1"])
+        XCTAssertTrue(app.buttons["순서, 성경 순"].waitForExistence(timeout: 90), "다시 켜니 순서가 안 남음")
+    }
+
     /// 인자 없이 보통으로 켜면 지어낸 글이 없고, 본문 파일을 고르라는 화면이 보인다
     func testPlainLaunchHasNoDemoText() {
         let app = launch([])

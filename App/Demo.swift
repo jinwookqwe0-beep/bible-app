@@ -17,6 +17,7 @@ final class Demo {
     private var reader: ReaderController { root.reader }
     private var failures: [String] = []
     private var keyboard: CGRect?
+    private var keyboardHides = 0
 
     /// 시연용 앱: 지어낸 본문, 임시 폴더와 설정, 멈춘 시계(2027년 3월 13일 토요일 오전 9:41, 한국 시간)
     static func launch(scene: String, window: UIWindow) {
@@ -57,7 +58,7 @@ final class Demo {
             MainActor.assumeIsolated { self?.keyboard = frame }
         }
         center.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.keyboard = nil }
+            MainActor.assumeIsolated { self?.keyboard = nil; self?.keyboardHides += 1 }
         }
     }
 
@@ -70,7 +71,7 @@ final class Demo {
                 if scene == "open-early" { root.openText(ChapterRef(8, 1), verse: 15) }     // 본문을 읽기 전에
                 await waitForText()
                 let stays = ["parts", "tab-plan", "tab-memo", "sheet", "sheet-push", "missing-home", "open-early"]
-                if !stays.contains(scene) && !scene.hasPrefix("home") { root.select(.bible) }
+                if !stays.contains(scene) && !scene.hasPrefix("home") && !scene.hasPrefix("memos") { root.select(.bible) }
                 await wait(Double(Launch.value("-delay") ?? "") ?? 1.5)
                 await run()
             }
@@ -148,6 +149,7 @@ final class Demo {
         check(model.store != nil, "기록 폴더를 못 엶")
         if scene.hasPrefix("home") || scene == "missing-home" { return await home() }
         if scene.hasPrefix("find") || scene.hasPrefix("missing-find") { return await finding() }
+        if scene.hasPrefix("memos") { return await memos() }
         if scene == "open-early" { return await openEarly() }
         switch scene {
         case "parts", "idle", "read", "tab-plan": break
@@ -1136,6 +1138,175 @@ final class Demo {
         default:
             check(false, "모르는 장면 \(scene)")
         }
+        await wait(0.6)
+    }
+
+    // MARK: 메모 모아 보기
+
+    private var tab: MemoController { root.memoTab }
+
+    /// 시안의 목록: 3월 것 넷, 2월 것 둘
+    private func memoRecords() {
+        do {
+            try model.write { store in
+                try at(2, 19) { _ = try store.addMemo([Ref(4, 6, 24), Ref(4, 6, 25), Ref(4, 6, 26)], "축복은 비는 것이 아니라 빌어 주는 것.") }
+                try at(2, 25) { try store.paint([Ref(5, 6, 5)]) }
+                try at(3, 2) { _ = try store.addMemo([Ref(19, 23, 1)], "부족함이 없다는 말은 다 가졌다는 말이 아니라 맡겼다는 말 같다.") }
+                try at(3, 4) { try store.setLine(Ref(6, 1, 9), "두려울 때마다 다시 펴는 곳") }
+                try store.paint([Ref(8, 1, 8)])
+                clock.now += 60
+                defer { clock.now -= 60 }
+                _ = try store.addMemo([Ref(8, 1, 16), Ref(8, 1, 17)], memoText)
+            }
+        } catch { check(false, "저장 실패") }
+    }
+
+    private var entries: [MemoController.Entry] {
+        tab.rows.compactMap { if case .item(let e) = $0 { return e }; return nil }
+    }
+
+    private var headers: [String] {
+        tab.rows.compactMap { if case .header(let title, _, _) = $0 { return title }; return nil }
+    }
+
+    private func tap(entry i: Int) async {
+        guard let row = tab.rows.indices.filter({ if case .item = tab.rows[$0] { return true }; return false }).dropFirst(i).first
+        else { return check(false, "\(i)번째 항목 없음") }
+        tab.tableView(tab.table, didSelectRowAt: IndexPath(row: row, section: 0))
+        await wait(1)
+    }
+
+    /// 첫 메모(룻기 1:16–17)를 "이어 쓰기"로 연다
+    private func resumeFirst() async -> Bool {
+        await tap(entry: 0)
+        guard let sheet = tab.host.sheet, sheet.isOpen else { check(false, "메모 창이 안 열림"); return false }
+        press(sheet, label: "이어 쓰기")
+        await waitForKeyboard()
+        check(tab.host.isWriting && tab.host.overlay.textView.text == memoText, "이어 쓰기가 아님")
+        return tab.host.isWriting
+    }
+
+    private func ruthMemos() -> [(id: String, memo: Memo)] { model.store?.memos(on: Ref(8, 1, 16)) ?? [] }
+
+    private func memos() async {
+        let keep = Launch.value("-keep") == "1"
+        if scene == "memos-filter-empty" {
+            do { try model.write { _ = try $0.addMemo([Ref(8, 1, 16)], memoText) } } catch { check(false, "저장 실패") }
+        } else if scene != "memos-empty" && !keep {
+            memoRecords()
+        }
+        let reads = model.store?.records.reads
+        root.select(.memo)
+        await wait(1)
+        switch scene {
+        case "memos", "memos-dark", "memos-big", "memos-idle":
+            if keep { break }
+            check(headers == ["3월", "2월"] && entries.count == 6, "목록 \(headers) \(entries.count)")
+            check(entries.first?.place == "룻기 1:16–17" && entries.first?.date == "오늘", "첫 항목")
+        case "memos-bible":
+            tab.setOrder(.bible)
+            await wait(0.8)
+            check(headers == ["민수기", "신명기", "여호수아", "룻기", "시편"], "성경 순 \(headers)")
+        case "memos-empty":
+            check(tab.emptyTitle == "아직 적은 것이 없어요" && tab.segments.isHidden && tab.orderButton.isHidden, "빈 화면")
+            if let button = tab.emptyButton { press(button) }
+            await wait(0.6)
+            check(root.currentTab == .bible, "성경 펴기")
+            root.select(.memo)
+            await wait(0.8)
+        case "memos-filter":
+            press(tab.segments.button(1))
+            await wait(0.6)
+            check(entries.count == 3 && entries.allSatisfy(\.item.isMemo), "메모만 \(entries.count)")
+            press(tab.segments.button(2))
+            await wait(0.6)
+            check(entries.count == 3 && entries.allSatisfy { !$0.item.isMemo }, "칠한 절만 \(entries.count)")
+        case "memos-filter-empty":
+            press(tab.segments.button(2))
+            await wait(0.6)
+            check(tab.emptyTitle == "아직 칠한 절이 없어요" && !tab.segments.isHidden, "거른 결과만 빔 \(tab.emptyTitle ?? "없음")")
+        case "memos-view":
+            await tap(entry: 0)
+            check(tab.host.sheet?.isOpen == true && !tab.host.isWriting && keyboard == nil, "보기 창")
+        case "memos-gone", "memos-undo":
+            await tap(entry: 0)
+            guard let sheet = tab.host.sheet else { return check(false, "창 없음") }
+            press(sheet, label: "지우기")
+            await wait(1)
+            check(entries.count == 5 && ruthMemos().isEmpty, "안 지워짐 \(entries.count)")
+            guard scene == "memos-undo" else { break }
+            guard let toast = root.view.subviews.compactMap({ $0 as? ToastView }).first else { return check(false, "띠 없음") }
+            press(toast, label: "되돌리기")
+            await wait(1)
+            check(entries.count == 6 && ruthMemos().count == 1, "안 돌아옴 \(entries.count)")
+        case "memos-paint":
+            await tap(entry: 2)          // 여호수아 1:9
+            await wait(0.6)
+            check(root.currentTab == .bible && model.lastPlace == ChapterRef(6, 1) && model.readMode == .free, "칠한 절 열기 \(model.lastPlace.key)")
+            check(model.recent.first == ChapterRef(6, 1), "최근 본 곳")
+        case "memos-open-body":
+            await tap(entry: 0)
+            guard let sheet = tab.host.sheet else { return check(false, "창 없음") }
+            press(sheet, label: "본문 열기")
+            await wait(1.2)
+            check(root.currentTab == .bible && model.lastPlace == ChapterRef(8, 1), "본문 열기")
+        case "memos-resign":       // 모아 저장하기 전에 앱이 뒤로 감
+            guard await resumeFirst() else { return }
+            tab.host.overlay.textView.insertText(" 더 쓴 말")
+            NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+            check(ruthMemos().first?.memo.text == memoText + " 더 쓴 말", "뒤로 갈 때 저장 안 됨")
+        case "memos-body":
+            guard await resumeFirst() else { return }
+            let source = tab.host.overlay
+            source.textView.insertText(" 더 쓴 말")
+            source.textView.selectedRange = NSRange(location: 3, length: 0)
+            let text = source.textView.text, hides = keyboardHides
+            press(source.bodyButton)
+            await wait(1.5)
+            check(root.currentTab == .bible && source.isHidden && !tab.host.isWriting, "성경 탭으로 안 넘어감")
+            check(reader.memos.isWriting && reader.memo.isHalf && reader.memo.textView.isFirstResponder, "읽는 화면이 안 이어받음")
+            check(reader.memo.textView.text == text && reader.memo.textView.selectedRange.location == 3, "글이나 커서가 바뀜 \(reader.memo.textView.selectedRange.location)")
+            check(keyboard != nil && keyboardHides == hides, "자판이 내려감 \(keyboardHides - hides)번")
+            let y = reader.page.point(ofVerse: 16).map { reader.page.convert($0, to: nil).y } ?? -1
+            check(y > 60 && y < 300, "16절이 y\(Int(y))")
+            await wait(1)
+            notes.append("넘겨받은 화면")
+        case "memos-body-done", "memos-body-blank":
+            guard await resumeFirst() else { return }
+            let source = tab.host.overlay
+            if scene == "memos-body-blank" {
+                source.textView.selectedRange = NSRange(location: 0, length: source.textView.textStorage.length)
+                source.textView.deleteBackward()
+            }
+            press(source.bodyButton)
+            await wait(1.2)
+            if scene == "memos-body-done" { reader.memo.textView.insertText(" 이어서") }
+            press(reader.memo.doneButton)
+            await wait(1.5)
+            let all = model.store?.records.memos.values.filter { !$0.off && $0.verses.first == Ref(8, 1, 16) } ?? []
+            if scene == "memos-body-done" {
+                check(all.count == 1 && all.first?.text == memoText + " 이어서", "메모가 하나로 안 남음 \(all.count)")
+            } else {
+                check(all.isEmpty, "빈 글이 안 지워짐")
+            }
+            check(root.currentTab == .bible && model.lastPlace == ChapterRef(8, 1) && !reader.memos.isWriting, "성경 탭에 안 남음")
+        case "memos-body-fail":
+            guard await resumeFirst() else { return }
+            let source = tab.host.overlay
+            source.textView.insertText(" 못 남는 말")
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("demo-\(Launch.value("-store") ?? "")")
+            let lock = { (mode: Int) in
+                _ = try? FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: folder.path)
+            }
+            lock(0o500)
+            press(source.bodyButton)
+            await wait(1)
+            lock(0o700)
+            check(root.currentTab == .memo && !source.isHidden && source.textView.text == memoText + " 못 남는 말", "저장 실패인데 넘어감")
+        default:
+            check(false, "모르는 장면 \(scene)")
+        }
+        if scene != "memos-paint" && scene != "memos-idle" { check(model.store?.records.reads == reads, "읽음이 바뀜") }
         await wait(0.6)
     }
 
