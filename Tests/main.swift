@@ -1053,6 +1053,69 @@ do {
     check(!BackupTime.due(lastExport: nil, started: nil, now: two * 9), "시작 표시가 없으면 점도 없음")
 }
 
+// MARK: 백업 견주기
+do {
+    func c(_ b: Int, _ n: Int) -> ChapterRef { ChapterRef(b, n) }
+    // 시안의 수: 같이 가진 메모 7, 칠 10. 폰에만 메모 1, 칠 4, 백업에만 메모 2, 칠 2. 읽은 장 11과 9.
+    set(hour: 12, day: 1)
+    let common = open("cmp0")
+    must {
+        for i in 1...7 { _ = try common.addMemo([Ref(1, 1, i)], "같이 \(i)") }
+        try common.paint((1...10).map { Ref(2, 1, $0) })
+        try common.correctPosition(through: c(1, 9))
+    }
+    let old = must { try common.export() }
+    let phone = open("cmpP"), other = open("cmpB"), empty = open("cmpE")
+    must { try phone.importBackup(old); try other.importBackup(old) }
+    tick(3600)
+    must {
+        _ = try other.addMemo([Ref(3, 1, 1)], "백업 1")
+        _ = try other.addMemo([Ref(3, 1, 2)], "백업 2")
+        try other.paint([Ref(3, 1, 1), Ref(3, 1, 2)])
+    }
+    let file = must { try other.export() }
+    let savedAt = other.now
+    tick(3600)
+    must {
+        _ = try phone.addMemo([Ref(4, 1, 1)], "폰")
+        try phone.paint((1...4).map { Ref(4, 1, $0) })
+        try phone.setReads([c(1, 10): true, c(1, 11): true])
+    }
+    let p = must { try phone.preview(file) }
+    check(p.kind == .differ && [p.mine.memos, p.backup.memos, p.merged.memos] == [8, 9, 10]
+          && [p.mine.highlights, p.backup.highlights, p.merged.highlights] == [14, 12, 16]
+          && [p.mine.chapters, p.backup.chapters, p.merged.chapters] == [11, 9, 11], "견주는 수")
+    check([p.minePosition.text, p.backupPosition.text, p.mergedPosition.text] == ["창세기 11장까지", "창세기 9장까지", "창세기 11장까지"], "견주는 자리")
+    check(p.savedAt == savedAt && p.mineChanged == phone.now && p.backupChanged! < p.mineChanged!, "백업한 때와 바뀐 때")
+    check(Records.droppedText(p.droppedKeepingMine, lines: p.droppedLinesKeepingMine, only: "백업에만")
+          == "백업에만 있는 메모 2개, 칠한 절 2곳이 빠져요", "폰 것만 남기면")
+    check(Records.droppedText(p.droppedKeepingBackup, lines: p.droppedLinesKeepingBackup, only: "이 폰에만")
+          == "이 폰에만 있는 읽은 장 2개, 메모 1개, 칠한 절 4곳이 빠져요", "백업 것만 남기면")
+    check(Records.droppedText(Records.Counts(), lines: 0, only: "백업에만") == "빠지는 것이 없어요", "빠지는 것이 없음")
+    // 한 줄만 다른 경우: 수에는 안 잡혀도 빠진다고 말한다
+    let l1 = open("cmpL1"), l2 = open("cmpL2")
+    must { try l1.setLine(Ref(1, 1, 1), "폰의 줄") }
+    tick()
+    must { try l2.setLine(Ref(1, 1, 1), "백업의 줄") }
+    let lp = must { try l1.preview(l2.export()) }
+    check(lp.kind == .differ && Records.droppedText(lp.droppedKeepingMine, lines: lp.droppedLinesKeepingMine, only: "백업에만")
+          == "백업에만 있는 한 줄 1개가 빠져요", "한 줄만 다름")
+
+    // 네 갈림
+    check(must { try empty.preview(file) }.kind == .empty, "폰이 비었음")
+    check(must { try other.preview(file) }.kind == .same, "같음")
+    check(must { try open("cmpE2").preview(empty.export()) }.kind == .same, "둘 다 비었으면 같음")
+    must { try empty.setRead(c(1, 1), true); try empty.setRead(c(1, 1), false) }
+    check(must { try empty.preview(file) }.kind == .empty, "지운 것만 남은 폰은 빈 폰")
+    check(throwsError { _ = try phone.preview(Data("{".utf8)) } && throwsError { _ = try phone.preview(Data(#"{"version":99}"#.utf8)) }, "못 읽는 파일")
+
+    // 마지막 내보내기: 옛 꼴도 읽힌다
+    let was = try? JSONDecoder().decode(Store.ExportInfo.self, from: Data(#"{"at":1,"counts":{"chapters":11,"memos":0,"highlights":0}}"#.utf8))
+    check(was?.counts.chapters == 11 && was?.position == nil, "옛 last-export.json")
+    must { try phone.didExport() }
+    check(phone.lastExport?.position?.text == "창세기 11장까지" && phone.lastExport?.position?.read == 11, "내보낼 때의 자리")
+}
+
 // MARK: 시간 재기
 if CommandLine.arguments.contains("--perf") {
     func ms(_ name: String, _ body: () -> Void) {

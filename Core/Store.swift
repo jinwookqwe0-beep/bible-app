@@ -171,7 +171,14 @@ final class Store {
 
     // MARK: 백업 (파일로 내보내기)
 
-    struct ExportInfo: Codable, Equatable { let at: Int; let counts: Records.Counts }
+    struct ExportInfo: Codable, Equatable {
+        let at: Int
+        let counts: Records.Counts
+        // 아래 둘은 옛 파일에는 없다(없어도 읽힌다)
+        var last: String? = nil         // 이어 읽은 자리 "권.장"
+        var read: Int? = nil            // 그 권에서 읽은 장 수
+        var position: Position? { last.flatMap { ChapterRef(key: $0) }.map { Position(last: $0, read: read ?? 0) } }
+    }
     private var exportInfo: URL { folder.appendingPathComponent("last-export.json") }
     private var undoFile: URL { folder.appendingPathComponent("before-restore.json") }
 
@@ -183,7 +190,9 @@ final class Store {
 
     /// 화면의 내보내기 창이 성공한 뒤에 부른다
     func didExport() throws {
-        try JSONEncoder().encode(ExportInfo(at: now, counts: records.counts)).write(to: exportInfo, options: .atomic)
+        let p = records.position
+        let info = ExportInfo(at: now, counts: records.counts, last: p.last?.key, read: p.last == nil ? nil : p.read)
+        try JSONEncoder().encode(info).write(to: exportInfo, options: .atomic)
     }
 
     var lastExport: ExportInfo? {
@@ -198,6 +207,11 @@ final class Store {
     struct Preview: Equatable {
         let mine, backup, merged: Records.Counts
         let droppedKeepingMine, droppedKeepingBackup: Records.Counts
+        let droppedLinesKeepingMine, droppedLinesKeepingBackup: Int
+        let minePosition, backupPosition, mergedPosition: Position
+        let mineChanged, backupChanged: Int?     // 기록에서 가장 늦게 바뀐 때
+        let savedAt: Int                         // 백업한 때
+        let kind: RestoreCase
     }
 
     private func incoming(_ data: Data) throws -> Records {
@@ -207,9 +221,14 @@ final class Store {
 
     /// 아무것도 바꾸지 않고 수만 센다
     func preview(_ data: Data) throws -> Preview {
-        let other = try incoming(data), m = records.merged(with: other)
+        guard let file = try Self.parse(data) else { throw StoreError.invalid }
+        let other = file.records, m = records.merged(with: other)
         return Preview(mine: records.counts, backup: other.counts, merged: m.counts,
-                       droppedKeepingMine: m.dropped(keeping: records), droppedKeepingBackup: m.dropped(keeping: other))
+                       droppedKeepingMine: m.dropped(keeping: records), droppedKeepingBackup: m.dropped(keeping: other),
+                       droppedLinesKeepingMine: m.droppedLines(keeping: records), droppedLinesKeepingBackup: m.droppedLines(keeping: other),
+                       minePosition: records.position, backupPosition: other.position, mergedPosition: m.position,
+                       mineChanged: records.lastChange, backupChanged: other.lastChange, savedAt: file.savedAt,
+                       kind: .of(mine: records, backup: other))
     }
 
     /// 기본은 합치기. backupOnly는 백업 쪽만 남긴다. 되살리기 전 사본을 못 만들면 멈춘다.
