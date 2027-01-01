@@ -23,12 +23,49 @@ struct Position: Equatable {
         return "남은 \(PlanLayout.number(left))장을 약 \(parts.compactMap { $0 }.joined(separator: " "))에 읽어요"
     }
 
+    /// through까지 읽었을 때 시작할 장. 다 읽었으면 nil.
+    static func next(after through: ChapterRef?) -> ChapterRef? {
+        let i = (through.flatMap { Canon.indexOfChapter[$0] } ?? -1) + 1
+        return i < Canon.chapters.count ? Canon.chapters[i] : nil
+    }
+
     /// 읽은 곳을 고르는 화면의 아래 단추. through는 마지막으로 읽었다고 고른 장.
     static func startButton(through: ChapterRef?, fix: Bool) -> String {
-        let next = (through.flatMap { Canon.indexOfChapter[$0] } ?? -1) + 1
-        guard next < Canon.chapters.count else { return fix ? "모두 읽은 것으로 바꾸기" : "모두 읽은 것으로 시작" }
-        return Canon.title(Canon.chapters[next]) + (fix ? "부터 읽기" : "부터 시작")
+        guard let next = next(after: through) else { return fix ? "모두 읽은 것으로 바꾸기" : "모두 읽은 것으로 시작" }
+        return Canon.title(next) + (fix ? "부터 읽기" : "부터 시작")
     }
+}
+
+/// 읽은 곳을 고르는 동안의 상태: 손댄 적 없음, 장을 고름, 고른 것을 풀었음. 여기서는 아무것도 저장하지 않는다.
+struct PositionPick: Equatable {
+    let fix: Bool                       // 설정의 "읽은 곳 고치기"(아니면 처음 켰을 때)
+    let opening: ChapterRef?            // 열 때 이어 읽은 자리(처음 켰을 때는 nil)
+    private(set) var touched = false
+    private(set) var chosen: ChapterRef?
+
+    init(fix: Bool, opening: ChapterRef? = nil) {
+        self.fix = fix
+        self.opening = opening
+    }
+
+    /// 고른 장을 다시 누르면 풀린다. 열 때의 테두리는 고른 것이 아니다.
+    mutating func tap(_ c: ChapterRef) {
+        chosen = chosen == c ? nil : c
+        touched = true
+    }
+
+    /// 테두리를 두르고, 여기까지 읽은 것으로 보이는 장
+    var through: ChapterRef? { touched ? chosen : opening }
+
+    /// 고치기에서 손대지 않았으면 실제 읽음(건너뛰어 읽은 뒤쪽 장 포함)
+    func shows(_ c: ChapterRef, real: (ChapterRef) -> Bool) -> Bool {
+        if fix && !touched { return real(c) }
+        guard let through, let i = Canon.indexOfChapter[c], let end = Canon.indexOfChapter[through] else { return false }
+        return i <= end
+    }
+
+    /// 고치기에서 아무것도 안 누르고 단추를 누르면 바꾸지 않고 닫는다
+    var saves: Bool { touched || !fix }
 }
 
 extension Records {

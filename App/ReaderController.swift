@@ -14,7 +14,7 @@ final class PagingView: UIView {
 }
 
 /// 읽는 화면(성경 탭). 진짜 손짓과 시연의 손짓이 같은 함수(tapText, beginDrag·drag·endDrag, fingerScroll)를 지난다.
-final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGestureRecognizerDelegate {
+final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
     private let pager = PagingView()
     private let strip = UIView()
     private var pages = [ChapterView(), ChapterView(), ChapterView()]     // 앞, 지금, 뒤
@@ -709,16 +709,10 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
     // MARK: 본문 파일
 
     private var missingWhy: String?      // 방금 고른 파일이 잘못된 까닭
+    private let files = FilePicker()
 
     private func pickText() {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json], asCopy: true)
-        picker.delegate = self
-        present(picker, animated: true)
-    }
-
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first else { return }
-        install(from: url)
+        files.open([.json], from: self) { [weak self] in self?.install(from: $0) }
     }
 
     func install(from url: URL) {

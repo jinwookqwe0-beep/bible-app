@@ -24,6 +24,7 @@ final class BookList: UIView, UIScrollViewDelegate {
     private var built = false
     private var moving = 0                  // 움직이는 중인 펼치기의 번호(0이면 멈춤)
     private var generation = 0
+    private var filling = 0                 // 차례로 채우는 중인 번호
     // 시연이 결과 파일에 적는 시간(초)
     private(set) var gridSeconds: (first: Double, total: Double) = (0, 0)
 
@@ -286,6 +287,33 @@ final class BookList: UIView, UIScrollViewDelegate {
     /// 테두리를 옮긴다
     func mark(_ chapter: ChapterRef?) {
         for grid in grids.values { grid.tiles.forEach { $0.isHere = $0.chapter == chapter } }
+    }
+
+    /// 읽은 곳을 고를 때(움직임 9): 보이는 칸만 차례로 "차분"하게 바뀌고 나머지는 바로. 다시 부르면 지금 모습에서 잇는다.
+    func fill() {
+        filling += 1
+        let mine = filling
+        let seen = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height - inset)
+        func shows(_ view: UIView) -> Bool { !view.isHidden && view.window != nil && seen.intersects(view.convert(view.bounds, to: self)) }
+        var waiting: [ChapterTile] = []
+        for tile in grids.values.flatMap(\.tiles) {
+            guard let c = tile.chapter, tile.isRead != isRead(c) else { continue }
+            if shows(tile) { waiting.append(tile) } else { tile.isRead = isRead(c) }
+        }
+        // 채울 때는 앞에서부터, 비울 때는 뒤에서부터
+        waiting.sort { $0.number < $1.number }
+        if waiting.first?.isRead == true { waiting.reverse() }
+        let step = Theme.reduceMotion ? 0 : Motion.calm.duration / Double(max(1, waiting.count))
+        for (i, tile) in waiting.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + step * Double(i)) { [weak self, weak tile] in
+                guard let self, let tile, mine == self.filling, let c = tile.chapter else { return }
+                UIView.transition(with: tile, duration: 0.15, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+                    tile.isRead = self.isRead(c)
+                }
+            }
+        }
+        for row in rows { row.set(read: readCount(row.book), animated: shows(row)) }
+        if let row = sticky.row { row.set(read: readCount(row.book), animated: shows(row)) }
     }
 
     /// 읽음이 바뀜. more는 목록 밖의 칸(찾기 결과)

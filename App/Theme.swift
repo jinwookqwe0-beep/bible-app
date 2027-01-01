@@ -111,6 +111,18 @@ struct TextStyle {
 }
 
 extension UILabel {
+    /// 여러 줄 글: 시안의 줄 높이, 낱말 단위 줄 바꿈
+    func setLines(_ text: String, _ style: TextStyle, color: UIColor, zoom: CGFloat) {
+        let font = style.font(zoom), line = style.line * zoom
+        let p = NSMutableParagraphStyle()
+        p.minimumLineHeight = line
+        p.maximumLineHeight = line
+        p.lineBreakStrategy = .hangulWordPriority
+        numberOfLines = 0
+        attributedText = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color, .paragraphStyle: p,
+            .baselineOffset: (line - font.lineHeight) / 2, .kern: Theme.tracking])
+    }
+
     /// 시안 글 모양의 자간. 긴 글에서 3pt 넘게 벌어지는 자리에만 건다(읽는 화면은 그대로 둔다).
     /// font, textColor, text를 넣은 뒤에 부른다. 정렬은 그 뒤에.
     func tighten() {

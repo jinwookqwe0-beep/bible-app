@@ -305,6 +305,12 @@ final class UITests: XCTestCase {
     /// 인자 없이 보통으로 켜면 지어낸 글이 없고, 본문 파일을 고르라는 화면이 보인다
     func testPlainLaunchHasNoDemoText() {
         let app = launch([])
+        // 새로 깐 앱이면 처음 화면이 먼저 나온다
+        let start = app.buttons["창세기 1장부터 시작"]
+        if start.waitForExistence(timeout: 60) {
+            shot("ui-plain-first")
+            start.tap()
+        }
         XCTAssertTrue(app.buttons["성경"].waitForExistence(timeout: 60))
         shot("ui-plain-plan")
         app.buttons["성경"].tap()

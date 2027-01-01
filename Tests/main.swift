@@ -1018,6 +1018,21 @@ do {
     check(Position.startButton(through: nil, fix: false) == "창세기 1장부터 시작" && Position.startButton(through: c(1, 50), fix: true) == "출애굽기 1장부터 읽기", "처음과 권의 끝")
     check(Position.startButton(through: c(66, 22), fix: false) == "모두 읽은 것으로 시작" && Position.startButton(through: c(66, 22), fix: true) == "모두 읽은 것으로 바꾸기", "마지막 장")
 
+    // 고르는 동안의 상태
+    let real: (ChapterRef) -> Bool = { $0 == c(1, 1) || $0 == c(1, 20) }
+    var first = PositionPick(fix: false)
+    check(first.through == nil && !first.shows(c(1, 1), real: real) && first.saves, "처음: 아무것도 안 고름")
+    first.tap(c(1, 11))
+    check(first.through == c(1, 11) && first.shows(c(1, 11), real: real) && !first.shows(c(1, 20), real: real), "고른 장까지")
+    first.tap(c(1, 11))
+    check(first.through == nil && first.touched && !first.shows(c(1, 1), real: real), "다시 누르면 풀림")
+    var fixing = PositionPick(fix: true, opening: c(1, 1))
+    check(!fixing.saves && fixing.through == c(1, 1) && fixing.shows(c(1, 20), real: real) && !fixing.shows(c(1, 2), real: real), "고치기를 열면 실제 읽음")
+    fixing.tap(c(1, 1))
+    check(fixing.saves && fixing.chosen == c(1, 1) && !fixing.shows(c(1, 20), real: real), "열 때의 테두리를 누르면 고르기")
+    fixing.tap(c(1, 1))
+    check(fixing.saves && fixing.through == nil && !fixing.shows(c(1, 1), real: real), "풀면 모두 안 읽음")
+
     func day(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int = 0) -> Date {
         cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
     }

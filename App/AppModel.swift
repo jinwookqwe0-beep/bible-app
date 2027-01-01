@@ -132,6 +132,12 @@ final class AppModel {
 
     // MARK: 설정 (기록이 아니라 UserDefaults)
 
+    /// 처음 화면을 지난 때(밀리초). 창세기 1장부터 시작하면 기록 파일이 안 생겨, 이것이 없으면 켤 때마다 다시 나온다.
+    var startedAt: Int? {
+        get { defaults.object(forKey: "bible.startedAt") as? Int }
+        set { defaults.set(newValue, forKey: "bible.startedAt") }
+    }
+
     var lastPlace: ChapterRef {
         get { defaults.string(forKey: "bible.lastPlace").flatMap { ChapterRef(key: $0) } ?? ChapterRef(1, 1) }
         set { defaults.set(newValue.key, forKey: "bible.lastPlace") }

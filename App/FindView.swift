@@ -642,6 +642,7 @@ final class ChipGrid: UIView {
         let gap = CGFloat(PickLayout.gap), h = CGFloat(layout.tileHeight), columns = layout.columns
         let w = (width - 40 - CGFloat(columns - 1) * gap) / CGFloat(columns)
         tile.frame = CGRect(x: 20 + CGFloat(i % columns) * (w + gap), y: 2 + CGFloat(i / columns) * (h + gap), width: w, height: h)
+        tile.chapter = c
         menu?.attach(tile, c)
         tile.addAction(UIAction { [weak self] _ in self?.onTap(c) }, for: .touchUpInside)
         addSubview(tile)

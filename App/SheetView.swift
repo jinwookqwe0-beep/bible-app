@@ -7,7 +7,8 @@ final class SheetView: UIView, UIGestureRecognizerDelegate {
     private let panel = UIView()
     private let grabber = UIView()
     private var pages: [UIView] = []
-    private let topGap: CGFloat?, fixedHeight: CGFloat?
+    private var heights: [CGFloat?] = []        // 화면마다의 창 높이(없으면 topGap부터 끝까지)
+    private let topGap: CGFloat?
     private let dimAmount: CGFloat
     private(set) var isOpen = false
     var onClose: (() -> Void)?
@@ -16,18 +17,18 @@ final class SheetView: UIView, UIGestureRecognizerDelegate {
     @discardableResult
     static func present(_ content: UIView, in host: UIView, top: CGFloat? = nil, height: CGFloat? = nil,
                         dim: CGFloat = 0.28) -> SheetView {
-        let sheet = SheetView(top: top, height: height, dim: dim)
+        let sheet = SheetView(top: top, dim: dim)
         sheet.frame = host.bounds
         sheet.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         host.addSubview(sheet)
-        sheet.add(content)
+        sheet.add(content, height: height)
         sheet.layoutIfNeeded()
         sheet.open()
         return sheet
     }
 
-    private init(top: CGFloat?, height: CGFloat?, dim amount: CGFloat) {
-        topGap = top; fixedHeight = height; dimAmount = amount
+    private init(top: CGFloat?, dim amount: CGFloat) {
+        topGap = top; dimAmount = amount
         super.init(frame: .zero)
         accessibilityViewIsModal = true
         dim.backgroundColor = .black
@@ -51,28 +52,30 @@ final class SheetView: UIView, UIGestureRecognizerDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    private var panelHeight: CGFloat { fixedHeight ?? bounds.height - (topGap ?? safeAreaInsets.top) }
+    private func height(_ wanted: CGFloat?) -> CGFloat {
+        wanted.map { min($0, bounds.height - safeAreaInsets.top) } ?? bounds.height - (topGap ?? safeAreaInsets.top)
+    }
+    private var panelHeight: CGFloat { height(heights.last ?? nil) }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         dim.frame = bounds
-        let shift = panel.transform
-        panel.transform = .identity
-        panel.frame = CGRect(x: 0, y: bounds.height - panelHeight, width: bounds.width, height: panelHeight)
-        panel.transform = shift
+        // frame 대신 크기와 가운데: 밀거나 끄는 중(transform)에도 그대로 놓인다
+        panel.bounds.size = CGSize(width: bounds.width, height: panelHeight)
+        panel.center = CGPoint(x: bounds.width / 2, y: bounds.height - panelHeight / 2)
         grabber.frame = CGRect(x: bounds.width / 2 - 18, y: 8, width: 36, height: 5)
-        pages.forEach { page in
-            let t = page.transform
-            page.transform = .identity
-            page.frame = panel.bounds
-            page.transform = t
-        }
+        for (page, wanted) in zip(pages, heights) { place(page, height(wanted)) }
     }
 
-    private func add(_ page: UIView) {
-        page.frame = panel.bounds
+    private func place(_ page: UIView, _ height: CGFloat) {
+        page.bounds.size = CGSize(width: bounds.width, height: height)
+        page.center = CGPoint(x: bounds.width / 2, y: height / 2)
+    }
+
+    private func add(_ page: UIView, height wanted: CGFloat?) {
         panel.insertSubview(page, belowSubview: grabber)
         pages.append(page)
+        heights.append(wanted)
         setNeedsLayout()
     }
 
@@ -81,6 +84,13 @@ final class SheetView: UIView, UIGestureRecognizerDelegate {
         if Theme.reduceMotion { alpha = 0 } else { panel.transform = CGAffineTransform(translationX: 0, y: panelHeight) }
         Motion.sheet.run { self.alpha = 1; self.panel.transform = .identity; self.dim.alpha = self.dimAmount }
         UIAccessibility.post(notification: .screenChanged, argument: panel)
+    }
+
+    /// 위를 다 덮은 화면 뒤에서 움직임 없이 치운다
+    func remove() {
+        isOpen = false
+        removeFromSuperview()
+        onClose?()
     }
 
     func close(velocity: CGFloat = 0, motion: Motion = .sheet) {
@@ -99,18 +109,23 @@ final class SheetView: UIView, UIGestureRecognizerDelegate {
         onClose?()
     }
 
-    /// 창 안에서 다음 화면으로(설정 → 백업)
-    func push(_ page: UIView) {
-        guard let current = pages.last else { return add(page) }
-        add(page)
+    /// 창 안에서 다음 화면으로(설정 → 백업). height를 안 주면 지금 높이 그대로.
+    func push(_ page: UIView, height wanted: CGFloat? = nil) {
+        guard let current = pages.last else { return add(page, height: wanted) }
+        let next = wanted ?? heights.last ?? nil
         page.backgroundColor = Theme.bg
-        layoutIfNeeded()
-        if Theme.reduceMotion { page.alpha = 0 } else { page.transform = CGAffineTransform(translationX: bounds.width, y: 0) }
-        Motion.calm.run({
-            page.alpha = 1
+        // 새 화면은 제 크기로 먼저 놓는다(속이 왼쪽 위에서 날아오지 않게)
+        place(page, height(next))
+        panel.insertSubview(page, belowSubview: grabber)
+        pages.append(page)
+        heights.append(next)
+        page.layoutIfNeeded()
+        if Theme.reduceMotion { page.isHidden = true } else { page.transform = CGAffineTransform(translationX: bounds.width, y: 0) }
+        change({
+            page.isHidden = false
             page.transform = .identity
             if !Theme.reduceMotion { current.transform = CGAffineTransform(translationX: -self.bounds.width / 3, y: 0) }
-        }, done: { _ in
+        }, done: {
             if self.pages.last === page { current.isHidden = true }
         })
         UIAccessibility.post(notification: .screenChanged, argument: page)
@@ -118,12 +133,35 @@ final class SheetView: UIView, UIGestureRecognizerDelegate {
 
     func pop() {
         guard pages.count > 1, let page = pages.popLast(), let back = pages.last else { return }
+        heights.removeLast()
         back.isHidden = false
-        Motion.calm.run({
-            if Theme.reduceMotion { page.alpha = 0 } else { page.transform = CGAffineTransform(translationX: self.bounds.width, y: 0) }
+        change({
+            if Theme.reduceMotion { page.isHidden = true } else { page.transform = CGAffineTransform(translationX: self.bounds.width, y: 0) }
             back.transform = .identity
-        }, done: { _ in page.removeFromSuperview() })
+        }, done: { page.removeFromSuperview() })
         UIAccessibility.post(notification: .screenChanged, argument: back)
+    }
+
+    /// 지금 화면의 내용이 바뀌어 창 높이가 달라질 때
+    func resize(_ height: CGFloat) {
+        guard let last = heights.indices.last, heights[last] != height else { return }
+        heights[last] = height
+        change({})
+    }
+
+    /// 창 높이는 "차분"으로 따라간다. 동작 줄이기면 미끄러지지 않고 옅게 바뀐다.
+    private func change(_ changes: @escaping () -> Void, done: (() -> Void)? = nil) {
+        let all = {
+            changes()
+            self.setNeedsLayout()
+            self.layoutIfNeeded()
+        }
+        if Theme.reduceMotion {
+            UIView.transition(with: self, duration: 0.15, options: [.transitionCrossDissolve, .allowUserInteraction],
+                              animations: all) { _ in done?() }
+        } else {
+            Motion.calm.run(all) { _ in done?() }
+        }
     }
 
     override func accessibilityPerformEscape() -> Bool {

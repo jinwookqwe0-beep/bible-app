@@ -13,6 +13,10 @@ final class RootController: UIViewController {
     private(set) var barHidden = false
     private(set) var sheet: SheetView?
     private(set) var find: FindView?
+    private(set) var panel: SettingsPanel?      // 설정 창의 첫 화면
+    private(set) var textSheet: SheetView?      // 설정 위에 하나 더 올린 글자와 화면
+    private(set) var position: PositionView?    // 읽은 곳을 고르는 화면
+    private let files = FilePicker()
     private(set) var findSeconds = 0.0      // 고르기 창을 만드는 데 걸린 시간(시연)
     private(set) var findParts = ""
     /// 장 칸 길게 누르기: 고르기 창 안의 띠와 통독 화면의 띠
@@ -56,12 +60,20 @@ final class RootController: UIViewController {
             if self?.currentTab == .bible { self?.setBarHidden($0) }
         }
         reader.onSearch = { [weak self] in self?.openSearch() }
-        reader.onText = { [weak self] in self?.openSettings() }
+        reader.onText = { [weak self] in self?.openTextSettings() }
         reader.onPlan = { [weak self] in self?.select(.plan) }
         reader.onFinished = { [weak self] in self?.showPlanFromLeft() }
         plan.onRead = { [weak self] in self?.openText($0, plan: true) }
         plan.onBook = { [weak self] in self?.openSearch(book: $0) }
         plan.onSettings = { [weak self] in self?.openSettings() }
+        // 기록이 하나도 없는 첫 실행에만. 그 밖에는 지난 때를 적어 두어 나중에도 안 나온다.
+        if model.startedAt == nil {
+            if model.store?.status == .firstRun {
+                openPosition(fix: false)
+            } else {
+                model.startedAt = model.store?.now ?? Int(Date().timeIntervalSince1970 * 1000)
+            }
+        }
     }
 
     /// 본문을 여는 길은 이것 하나: 통독 단추와 오늘 장 칸(plan), 고르기·찾기·메모의 "본문 열기"(자유).
@@ -81,7 +93,7 @@ final class RootController: UIViewController {
     }
 
     /// 창 위에도 보이는 안내
-    private func showNote(_ text: String) {
+    func showNote(_ text: String) {
         view.bringSubviewToFront(note)
         note.show(text, at: CGPoint(x: 26, y: view.safeAreaInsets.top + 60), width: view.bounds.width - 52)
         UIAccessibility.post(notification: .announcement, argument: text)
@@ -188,17 +200,134 @@ final class RootController: UIViewController {
         })
     }
 
-    /// 글자와 화면. 874 화면에서 506부터.
+    /// 설정. 874 화면에서 318부터.
     func openSettings() {
+        guard sheet?.isOpen != true else { return }
+        let content = SettingsPanel(model: model)
+        let sheet = SheetView.present(content, in: view, height: SettingsPanel.height)
+        content.onClose = { [weak sheet] in sheet?.close() }
+        content.onFail = { [weak self] in self?.showNote($0) }
+        content.position.addAction(UIAction { [weak self] _ in self?.openPosition(fix: true) }, for: .touchUpInside)
+        content.text.addAction(UIAction { [weak self] _ in self?.openTextSettings() }, for: .touchUpInside)
+        content.info.addAction(UIAction { [weak self] _ in self?.openInfo() }, for: .touchUpInside)
+        sheet.onClose = { [weak self] in self?.panel = nil }
+        self.sheet = sheet
+        panel = content
+    }
+
+    /// 본문과 글꼴 정보: 설정 창 안의 다음 화면
+    func openInfo() {
+        guard let sheet, panel != nil else { return }
+        let page = InfoPage(model: model)
+        page.onBack = { [weak sheet] in sheet?.pop() }
+        page.onClose = { [weak sheet] in sheet?.close() }
+        page.onResize = { [weak self, weak sheet, weak page] in
+            guard let self, let page else { return }
+            sheet?.resize(page.fitHeight(self.view.bounds.width))
+        }
+        page.onFile = { [weak self] in
+            guard let self else { return }
+            self.files.open([.json], from: self) { [weak self] in self?.changeText($0) }
+        }
+        page.onLicense = { [weak self, weak sheet, weak page] in
+            guard let self, let page else { return }
+            let next = LicensePage()
+            next.onBack = { [weak sheet] in sheet?.pop() }
+            next.onClose = { [weak sheet] in sheet?.close() }
+            sheet?.push(next, height: page.fitHeight(self.view.bounds.width))
+        }
+        sheet.push(page, height: page.fitHeight(view.bounds.width))
+    }
+
+    /// 정보 화면에서 고른 파일을 본문으로. 실패하면 쓰던 본문은 그대로다.
+    func changeText(_ url: URL) {
+        model.install(from: url) { [weak self] why in
+            guard let self else { return }
+            if let why { self.showNote("본문 파일을 읽지 못했어요. \(why)") }
+            else { ToastView.show("본문을 바꿨어요", in: self.view) }
+        }
+    }
+
+    /// 읽은 곳 고르기. fix면 설정 창 위에 아래에서 올라오고, 처음 켰을 때는 바로 덮는다.
+    func openPosition(fix: Bool) {
+        guard position == nil else { return }
+        let content = PositionView(model: model, fix: fix)
+        content.frame = view.bounds
+        content.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        content.onClose = { [weak self] in self?.closePosition() }
+        content.onDone = { [weak self] in self?.start(through: $0, fix: fix) }
+        view.addSubview(content)
+        position = content
+        guard fix else { return }
+        content.layoutIfNeeded()
+        if Theme.reduceMotion { content.alpha = 0 } else { content.transform = CGAffineTransform(translationX: 0, y: view.bounds.height) }
+        Motion.sheet.run { content.alpha = 1; content.transform = .identity }
+        UIAccessibility.post(notification: .screenChanged, argument: content)
+    }
+
+    private func closePosition() {
+        guard let content = position else { return }
+        position = nil
+        content.isUserInteractionEnabled = false
+        Motion.sheet.run({
+            if Theme.reduceMotion { content.alpha = 0 } else { content.transform = CGAffineTransform(translationX: 0, y: self.view.bounds.height) }
+        }, done: { _ in
+            content.removeFromSuperview()
+            UIAccessibility.post(notification: .screenChanged, argument: nil)
+        })
+    }
+
+    /// 고른 곳을 저장하고 통독이 오른쪽에서 들어온다
+    private func start(through: ChapterRef?, fix: Bool) {
+        guard let content = position else { return }
+        plan.didHide()          // 덮인 채로는 다시 그리지 않고, 들어올 때 새 모양으로
+        var undo: Store.ReadUndo?
+        do { try model.write { undo = try $0.correctPosition(through: through) } }
+        catch {
+            plan.willShow(.tab)
+            return showNote("저장하지 못했어요")
+        }
+        if fix && undo?.reads.isEmpty != false {
+            plan.willShow(.tab)
+            return closePosition()
+        }
+        if !fix {
+            if let first = Position.next(after: through) { reader.open(first) }     // 성경 탭도 같은 자리
+            model.startedAt = model.store?.now
+        }
+        sheet?.remove()         // 덮여 있어 안 보인다
+        position = nil
+        content.isUserInteractionEnabled = false
+        plan.willShow(.slide)
+        let width = view.bounds.width
+        let incoming: [UIView] = [plan.view, bar]
+        if !Theme.reduceMotion { incoming.forEach { $0.transform = CGAffineTransform(translationX: width, y: 0) } }
+        Motion.calm.run(fromCurrent: false, {
+            incoming.forEach { $0.transform = .identity }
+            if Theme.reduceMotion { content.alpha = 0 } else { content.transform = CGAffineTransform(translationX: -width, y: 0) }
+        }, done: { [weak self] _ in
+            content.removeFromSuperview()
+            UIAccessibility.post(notification: .screenChanged, argument: nil)
+            guard let self, fix, let undo else { return }
+            ToastView.show("읽은 곳을 바꿨어요", in: self.view) { [weak self] in
+                do { try self?.model.write { try $0.undo(undo) } }
+                catch { self?.showNote("저장하지 못했어요") }
+            }
+        })
+    }
+
+    /// 글자와 화면. 874 화면에서 506부터. 설정에서 열면 설정 창 위에 하나 더 올린다.
+    func openTextSettings() {
         reader.holdPlace()
         let content = SettingsView(model: model, credit: model.scripture?.credit ?? "")
         content.onChange = { [weak self] in
             self?.applyAppearance()
             self?.reader.retype()
+            self?.panel?.refresh()
         }
         let sheet = SheetView.present(content, in: view, height: min(SettingsView.height, view.bounds.height - view.safeAreaInsets.top), dim: 0.12)
         sheet.onClose = { [weak self] in self?.reader.releasePlace() }
-        self.sheet = sheet
+        if panel == nil { self.sheet = sheet } else { textSheet = sheet }
     }
 
     /// 막대 숨기기와 보이기("산뜻"). 읽는 화면 아래의 옅어짐도 함께 바뀐다.

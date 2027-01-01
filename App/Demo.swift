@@ -34,6 +34,8 @@ final class Demo {
         let clock = DemoClock(now)
         let model = AppModel(records: records, text: textFolder, defaults: defaults, clock: { clock.now }, calendar: seoul)
         if !keep { model.lastPlace = ChapterRef(8, 1) }
+        // 빈 폴더로 켜므로 처음 화면이 다 가린다. 처음 화면 장면만 그대로 둔다.
+        if !keep && !scene.hasPrefix("first") { model.startedAt = Int(now.timeIntervalSince1970 * 1000) }
         let library = model.library
         model.loadText {
             if scene == "loading" { Thread.sleep(forTimeInterval: 6) }
@@ -763,7 +765,7 @@ final class Demo {
             let before = model.lastVerse
             root.select(.plan)
             await wait(0.6)
-            root.openSettings()
+            root.openTextSettings()
             await wait(1)
             model.fontSize = 23
             reader.retype()
