@@ -179,3 +179,32 @@
 7 shot  memos-body-done    -                    memos-body-done
 7 shot  memos-body-blank   -                    memos-body-blank
 7 shot  memos-body-fail    -                    memos-body-fail    -store memo-fail
+8 shot  first               02-처음              first
+8 shot  first-picked        02-처음-고른뒤          first-picked
+8 shot  first-again         -                  first-again
+8 shot  first-single        -                  first-single
+8 shot  first-start         -                  first-start
+8 shot  first-start-one     -                  first-start-one
+8 shot  first-big           06-큰글자-처음           first          -scale 1.35
+8 shot  first-dark          -                  first-picked   -theme dark
+8 video first-video         -                  first-video    -delay 3
+8 shot  settings-menu       03-설정              settings-menu
+8 shot  settings-menu-dark  03-설정-어둡게          settings-menu  -theme dark
+8 shot  settings-menu-big   06-큰글자-설정           settings-menu  -scale 1.35
+8 shot  settings-menu-none  -                  settings-menu-none
+8 shot  settings-menu-due   -                  settings-menu-due
+8 shot  settings-menu-step  -                  settings-menu-step
+8 shot  settings-menu-text  -                  settings-menu-text
+8 shot  settings-menu-position 03-설정-읽은곳고치기    settings-menu-position
+8 shot  settings-menu-position-dark -          settings-menu-position -theme dark
+8 shot  settings-menu-position-big  -          settings-menu-position -scale 1.35
+8 shot  settings-menu-same  -                  settings-menu-same
+8 shot  settings-menu-close -                  settings-menu-close
+8 shot  settings-menu-change -                 settings-menu-change
+8 shot  info-page           03-설정-본문과글꼴         info-page
+8 shot  info-dark           -                  info-page      -theme dark
+8 shot  info-big            -                  info-page      -scale 1.35
+8 shot  info-license        -                  info-license
+8 shot  info-back           -                  info-back
+8 shot  info-change         -                  info-change
+8 shot  info-empty          -                  info-empty

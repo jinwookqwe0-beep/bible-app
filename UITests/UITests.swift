@@ -303,14 +303,51 @@ final class UITests: XCTestCase {
     }
 
     /// 인자 없이 보통으로 켜면 지어낸 글이 없고, 본문 파일을 고르라는 화면이 보인다
+    /// 처음 화면에서 창세기 12장을 고르고 시작 → 껐다 켜도 처음 화면이 안 나오고 12장까지 읽음
+    func testFirstScreenPickAndRestart() {
+        var app = launch(["-demo", "first-ui", "-store", "ui-first"])
+        let chapter = app.buttons["12장"]
+        XCTAssertTrue(chapter.waitForExistence(timeout: 90), "처음 화면이 안 뜸")
+        sleep(2)
+        chapter.tap()
+        let start = app.buttons["창세기 13장부터 시작"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10), "고른 장이 단추에 안 보임")
+        start.tap()
+        XCTAssertTrue(app.buttons["설정"].waitForExistence(timeout: 10), "통독으로 안 감")
+        sleep(2)
+        app.terminate()
+        app = launch(["-demo", "first-ui", "-store", "ui-first", "-keep", "1"])
+        XCTAssertTrue(app.buttons["설정"].waitForExistence(timeout: 90), "처음 화면이 다시 뜸")
+        sleep(2)
+        app.buttons["설정"].tap()
+        let row = app.buttons["읽은 곳 고치기"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "설정이 안 뜸")
+        XCTAssertEqual(row.value as? String, "창세기 12장까지", "읽은 곳이 안 남음")
+        shot("ui-first-kept")
+    }
+
+    /// 아무것도 안 고르고 시작해도(기록 파일이 안 생긴다) 껐다 켜면 처음 화면이 안 나온다
+    func testFirstScreenStartWithoutPicking() {
+        var app = launch(["-demo", "first-ui", "-store", "ui-first-one"])
+        let start = app.buttons["창세기 1장부터 시작"]
+        XCTAssertTrue(start.waitForExistence(timeout: 90), "처음 화면이 안 뜸")
+        sleep(2)
+        start.tap()
+        XCTAssertTrue(app.buttons["설정"].waitForExistence(timeout: 10), "통독으로 안 감")
+        sleep(2)
+        app.terminate()
+        app = launch(["-demo", "first-ui", "-store", "ui-first-one", "-keep", "1"])
+        XCTAssertTrue(app.buttons["설정"].waitForExistence(timeout: 90), "다시 켠 화면이 안 뜸")
+        XCTAssertFalse(app.buttons["창세기 1장부터 시작"].waitForExistence(timeout: 3), "처음 화면이 다시 뜸")
+    }
+
     func testPlainLaunchHasNoDemoText() {
         let app = launch([])
         // 새로 깐 앱이면 처음 화면이 먼저 나온다
         let start = app.buttons["창세기 1장부터 시작"]
-        if start.waitForExistence(timeout: 60) {
-            shot("ui-plain-first")
-            start.tap()
-        }
+        XCTAssertTrue(start.waitForExistence(timeout: 60), "새로 깐 앱에 처음 화면이 안 뜸")
+        shot("ui-plain-first")
+        start.tap()
         XCTAssertTrue(app.buttons["성경"].waitForExistence(timeout: 60))
         shot("ui-plain-plan")
         app.buttons["성경"].tap()

@@ -98,7 +98,7 @@ enum DemoText {
     }
 
     /// 본문 파일과 같은 모양. `Scripture(data:)` 검사를 그대로 지난다.
-    static func data() -> Data {
+    static func data(credit: String = credit) -> Data {
         let books: [[String: Any]] = Canon.books.map { b in
             let chapters: [[String: Any]] = (1...b.chapters).map { c in
                 let n = counts["\(b.number).\(c)"] ?? 12 + (b.number * 7 + c * 5) % 23

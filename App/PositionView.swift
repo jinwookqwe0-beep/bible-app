@@ -11,7 +11,7 @@ final class PositionView: UIView {
     private let title = UILabel(), guide = UILabel()
     private let fade = CAGradientLayer()
     let button = LongButton(" ")
-    private let close = RoundButton(.close, label: "닫기", iconSize: 15)
+    let close = RoundButton(.close, label: "닫기", iconSize: 15)
     private(set) lazy var books = makeBooks()
 
     init(model: AppModel, fix: Bool) {

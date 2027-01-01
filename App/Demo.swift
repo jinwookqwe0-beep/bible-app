@@ -40,9 +40,11 @@ final class Demo {
         model.loadText {
             if scene == "loading" { Thread.sleep(forTimeInterval: 6) }
             if scene == "open-early" { Thread.sleep(forTimeInterval: 3) }
-            if scene.hasPrefix("missing") || scene == "install-good" { return }
+            if scene.hasPrefix("missing") || scene == "install-good" || scene == "info-empty" { return }
             try? FileManager.default.createDirectory(at: library.folder, withIntermediateDirectories: true)
-            try? (scene.hasPrefix("invalid") ? Data("{".utf8) : DemoText.data()).write(to: library.file)
+            // 정보 화면은 "©"가 든 저작권 줄로(지어낸 것)
+            let text = scene.hasPrefix("info") ? DemoText.data(credit: "지어낸 글 시험판 © 시험용 2027") : DemoText.data()
+            try? (scene.hasPrefix("invalid") ? Data("{".utf8) : text).write(to: library.file)
         }
         let root = RootController(model: model)
         window.rootViewController = scene == "parts" ? PartsController() : root
@@ -73,7 +75,8 @@ final class Demo {
                 if scene == "open-early" { root.openText(ChapterRef(8, 1), verse: 15) }     // 본문을 읽기 전에
                 await waitForText()
                 let stays = ["parts", "tab-plan", "tab-memo", "sheet", "sheet-push", "missing-home", "open-early"]
-                if !stays.contains(scene) && !scene.hasPrefix("home") && !scene.hasPrefix("memos") { root.select(.bible) }
+                let covered = ["first", "settings-menu", "info"].contains { scene.hasPrefix($0) }
+                if !covered && !stays.contains(scene) && !scene.hasPrefix("home") && !scene.hasPrefix("memos") { root.select(.bible) }
                 await wait(Double(Launch.value("-delay") ?? "") ?? 1.5)
                 await run()
             }
@@ -152,6 +155,10 @@ final class Demo {
         if scene.hasPrefix("home") || scene == "missing-home" { return await home() }
         if scene.hasPrefix("find") || scene.hasPrefix("missing-find") { return await finding() }
         if scene.hasPrefix("memos") { return await memos() }
+        if scene == "first-ui" { return }                       // 손짓 시험이 누른다
+        if scene.hasPrefix("first") { return await firstScreen() }
+        if scene.hasPrefix("settings-menu") { return await settingsMenu() }
+        if scene.hasPrefix("info") { return await infoScene() }
         if scene == "open-early" { return await openEarly() }
         switch scene {
         case "parts", "idle", "read", "tab-plan": break
@@ -1756,5 +1763,192 @@ final class Demo {
         await openMemo()
         await waitForKeyboard()
         checkKeyboard()
+    }
+}
+
+// MARK: - 처음 화면, 설정, 본문과 글꼴 정보
+
+extension Demo {
+    private func chip(_ view: PositionView, _ chapter: Int) async {
+        guard let book = view.books.openBook, let tile = view.books.grids[book]?.tile(chapter) else { return check(false, "\(chapter) 칸 없음") }
+        press(tile)
+        await wait(1)
+    }
+
+    private func title(_ view: PositionView) -> String { view.button.configuration?.title ?? "" }
+
+    /// 펼친 권에서 읽음으로 보이는 장
+    private func filled(_ view: PositionView) -> [Int] {
+        (view.books.openBook.flatMap { view.books.grids[$0] }?.tiles ?? []).filter(\.isRead).map(\.number).sorted()
+    }
+
+    private func bordered(_ view: PositionView) -> [Int] {
+        (view.books.openBook.flatMap { view.books.grids[$0] }?.tiles ?? []).filter(\.isHere).map(\.number)
+    }
+
+    private var readChapters: Int { model.store?.readCount ?? -1 }
+
+    private func firstScreen() async {
+        guard let view = root.position else { return check(false, "처음 화면이 안 뜸") }
+        check(title(view) == "창세기 1장부터 시작" && view.books.openBook == 1 && filled(view).isEmpty && bordered(view).isEmpty,
+              "여는 모습 \(title(view))")
+        switch scene {
+        case "first-picked":
+            await chip(view, 11)
+            check(title(view) == "창세기 12장부터 시작" && filled(view) == Array(1...11) && bordered(view) == [11], "고른 모습 \(title(view)) \(filled(view))")
+            check(readChapters == 0 && model.startedAt == nil, "고르는 중에 저장됨")
+        case "first-again":
+            await chip(view, 11)
+            await chip(view, 11)
+            check(title(view) == "창세기 1장부터 시작" && filled(view).isEmpty && bordered(view).isEmpty, "다시 눌러도 안 풀림 \(filled(view))")
+            await chip(view, 11)
+            await chip(view, 5)
+            check(title(view) == "창세기 6장부터 시작" && filled(view) == Array(1...5) && bordered(view) == [5], "앞 장으로 바꿈 \(filled(view))")
+        case "first-single":
+            view.books.list.contentOffset.y = view.books.rows[28].frame.minY
+            await wait(0.5)
+            press(view.books.rows[30])
+            await wait(1)
+            check(title(view) == "요나 1장부터 시작" && view.books.openBook == 1 && readChapters == 0, "한 장짜리 권 \(title(view))")
+        case "first-start", "first-video":
+            await chip(view, 11)
+            press(view.button)
+            await wait(1.5)
+            check(root.position == nil && root.currentTab == .plan, "통독으로 안 감")
+            check(readChapters == 11 && model.lastPlace == ChapterRef(1, 12) && model.startedAt != nil, "저장 \(readChapters) \(model.lastPlace.key)")
+        case "first-start-one":
+            press(view.button)
+            await wait(1.5)
+            check(root.position == nil && readChapters == 0 && model.lastPlace == ChapterRef(1, 1) && model.startedAt != nil, "1장부터 시작")
+        default: break      // first, first-dark, first-big: 여는 모습
+        }
+    }
+
+    /// 창세기 11장까지 읽고 오늘 오전 7:10에 백업한 기록(시안의 수)
+    private func history(exported daysAgo: Double = 0) {
+        try? model.write { try $0.correctPosition(through: ChapterRef(1, 11)) }
+        let now = clock.now
+        clock.now = now.addingTimeInterval(-daysAgo * 86400 - 9060)
+        try? model.store?.didExport()
+        clock.now = now
+    }
+
+    private func found<T: UIView>(_ type: T.Type, in view: UIView?) -> T? {
+        guard let view else { return nil }
+        if let hit = view as? T { return hit }
+        for sub in view.subviews { if let hit = found(type, in: sub) { return hit } }
+        return nil
+    }
+
+    private func fixScreen(_ panel: SettingsPanel) async -> PositionView? {
+        press(panel.position)
+        await wait(1.2)
+        guard let view = root.position else { check(false, "읽은 곳 고치기가 안 뜸"); return nil }
+        return view
+    }
+
+    private func settingsMenu() async {
+        if scene == "settings-menu-due" { history(exported: 20) }
+        else if scene != "settings-menu-none" { history() }
+        if scene == "settings-menu-same" { try? model.write { try $0.setRead(ChapterRef(1, 20), true) } }
+        await wait(0.5)
+        root.openSettings()
+        await wait(1.2)
+        guard let panel = root.panel, let sheet = root.sheet else { return check(false, "설정이 안 뜸") }
+        let values = [panel.position.valueText, panel.backup.valueText, panel.text.valueText]
+        let want: [String]
+        switch scene {
+        case "settings-menu-none": want = ["아직 없음", "아직 없음", "아이폰대로"]
+        case "settings-menu-due": want = ["창세기 11장까지", "2월 21일", "아이폰대로"]
+        default: want = ["창세기 11장까지", "오늘 오전 7:10", "아이폰대로"]
+        }
+        check(values == want, "줄의 값 \(values)")
+        check(!panel.minus.isEnabled && panel.plus.isEnabled, "1장의 − +")
+        switch scene {
+        case "settings-menu-step":
+            check(panel.span.text == "남은 1,178장을 약 3년 3개월에 읽어요", "기간 \(panel.span.text ?? "")")
+            press(panel.plus)
+            await wait(0.5)
+            check(model.store?.perDay == 2 && panel.span.text == "남은 1,178장을 약 1년 7개월에 읽어요", "2장 \(panel.span.text ?? "")")
+            for _ in 0..<9 { press(panel.plus); await wait(0.2) }
+            check(model.store?.perDay == 10 && !panel.plus.isEnabled && panel.minus.isEnabled, "10장에서 멈춤")
+            press(panel.minus)
+            await wait(0.5)
+            check(model.store?.perDay == 9 && panel.plus.isEnabled, "9장")
+        case "settings-menu-text":
+            press(panel.text)
+            await wait(1.2)
+            guard let over = root.textSheet, over.isOpen, let choice = segments("화면", in: over) else { return check(false, "글자와 화면이 위에 안 뜸") }
+            check(sheet.isOpen && sheet.accessibilityElementsHidden, "설정이 닫혔거나 아래가 읽힘")
+            choice.select(1, notify: true)
+            await wait(0.6)
+            over.close()
+            await wait(1)
+            check(sheet.isOpen && !sheet.accessibilityElementsHidden && panel.text.valueText == "어둡게", "줄의 값 \(panel.text.valueText)")
+        case "settings-menu-position":
+            guard let view = await fixScreen(panel) else { return }
+            check(title(view) == "창세기 12장부터 읽기" && view.books.openBook == 1 && filled(view) == Array(1...11) && bordered(view) == [11],
+                  "고치기를 연 모습 \(title(view)) \(filled(view))")
+        case "settings-menu-same":
+            guard let view = await fixScreen(panel) else { return }
+            check(filled(view) == Array(1...11) + [20], "실제 읽음이 아님 \(filled(view))")
+            press(view.button)
+            await wait(1.2)
+            check(root.position == nil && sheet.isOpen && readChapters == 12, "안 누르고 단추: 바뀜 \(readChapters)")
+        case "settings-menu-close":
+            guard let view = await fixScreen(panel) else { return }
+            check(sheet.accessibilityElementsHidden, "덮인 설정이 읽힘")
+            await chip(view, 3)
+            press(view.close)
+            await wait(1.2)
+            check(root.position == nil && sheet.isOpen && !sheet.accessibilityElementsHidden && readChapters == 11, "닫기: 바뀜 \(readChapters)")
+        case "settings-menu-change":
+            guard let view = await fixScreen(panel) else { return }
+            await chip(view, 5)
+            press(view.button)
+            await wait(1.5)
+            check(root.position == nil && !sheet.isOpen && root.currentTab == .plan && readChapters == 5, "고치고 통독으로 \(readChapters)")
+            guard let toast = found(ToastView.self, in: root.view), let undo = found(UIButton.self, in: toast) else { return check(false, "띠 없음") }
+            press(undo)
+            await wait(1.2)
+            check(readChapters == 11, "되돌리기 \(readChapters)")
+        default: break
+        }
+    }
+
+    private func infoScene() async {
+        root.openSettings()
+        await wait(1.2)
+        guard let panel = root.panel, let sheet = root.sheet else { return check(false, "설정이 안 뜸") }
+        press(panel.info)
+        await wait(1)
+        guard let page = found(InfoPage.self, in: sheet) else { return check(false, "정보 화면 없음") }
+        let shown = scene == "info-empty" ? ["아직 본문이 없어요", ""] : ["지어낸 글 시험판", "© 시험용 2027"]
+        check(page.texts == shown, "본문 이름 \(page.texts)")
+        check(page.file.accessibilityLabel == (scene == "info-empty" ? "본문 파일 고르기" : "본문 파일 바꾸기"), "본문 줄")
+        check(LicensePage.license.contains("SIL OPEN FONT LICENSE"), "라이선스 글이 앱에 없음")
+        switch scene {
+        case "info-license", "info-back":
+            press(page.license)
+            await wait(1)
+            guard found(LicensePage.self, in: sheet) != nil else { return check(false, "전문 화면 없음") }
+            guard scene == "info-back" else { return }
+            _ = sheet.accessibilityPerformEscape()
+            await wait(1)
+            _ = sheet.accessibilityPerformEscape()
+            await wait(1)
+            check(sheet.isOpen && found(LicensePage.self, in: sheet) == nil && found(InfoPage.self, in: sheet) == nil, "설정으로 안 돌아옴")
+        case "info-empty", "info-change":
+            root.changeText(file(DemoText.data()))
+            await wait(2)
+            check(page.texts == [DemoText.credit, ""] && found(ToastView.self, in: root.view) != nil, "바꾼 본문 \(page.texts)")
+            guard scene == "info-change" else { return }
+            let before = model.scripture?.verseCount
+            root.changeText(file(Data("{".utf8)))
+            await wait(1.5)
+            check(model.scripture?.verseCount == before && page.texts == [DemoText.credit, ""], "잘못된 파일이 본문을 바꿈")
+            check(root.view.subviews.contains { $0 is BubbleView && !$0.isHidden } && root.view.subviews.last is BubbleView, "까닭이 창 위에 안 보임")
+        default: break
+        }
     }
 }

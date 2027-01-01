@@ -258,6 +258,7 @@ final class RootController: UIViewController {
         content.onDone = { [weak self] in self?.start(through: $0, fix: fix) }
         view.addSubview(content)
         position = content
+        sheet?.accessibilityElementsHidden = true       // 덮인 설정 창은 읽지 않는다
         guard fix else { return }
         content.layoutIfNeeded()
         if Theme.reduceMotion { content.alpha = 0 } else { content.transform = CGAffineTransform(translationX: 0, y: view.bounds.height) }
@@ -268,6 +269,7 @@ final class RootController: UIViewController {
     private func closePosition() {
         guard let content = position else { return }
         position = nil
+        sheet?.accessibilityElementsHidden = false
         content.isUserInteractionEnabled = false
         Motion.sheet.run({
             if Theme.reduceMotion { content.alpha = 0 } else { content.transform = CGAffineTransform(translationX: 0, y: self.view.bounds.height) }
@@ -326,8 +328,13 @@ final class RootController: UIViewController {
             self?.panel?.refresh()
         }
         let sheet = SheetView.present(content, in: view, height: min(SettingsView.height, view.bounds.height - view.safeAreaInsets.top), dim: 0.12)
-        sheet.onClose = { [weak self] in self?.reader.releasePlace() }
-        if panel == nil { self.sheet = sheet } else { textSheet = sheet }
+        let under = panel == nil ? nil : self.sheet
+        under?.accessibilityElementsHidden = true
+        sheet.onClose = { [weak self, weak under] in
+            under?.accessibilityElementsHidden = false
+            self?.reader.releasePlace()
+        }
+        if under == nil { self.sheet = sheet } else { textSheet = sheet }
     }
 
     /// 막대 숨기기와 보이기("산뜻"). 읽는 화면 아래의 옅어짐도 함께 바뀐다.

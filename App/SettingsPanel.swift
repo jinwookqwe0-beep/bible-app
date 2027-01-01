@@ -8,13 +8,14 @@ class SheetPage: UIView {
     let zoom = Theme.scale
     private let scroll = DragScroll()
     private let heading = UILabel()
-    private let back = RoundButton(.left, label: "설정으로", iconSize: 16)
+    private let back: RoundButton
     private let close = RoundButton(.close, label: "닫기", iconSize: 15)
     private let isFirst: Bool
 
-    /// first: 설정의 첫 화면(돌아가는 단추 없이 큰 제목)
-    init(title: String, first: Bool = false) {
+    /// first: 설정의 첫 화면(돌아가는 단추 없이 큰 제목). backName: 돌아가는 단추를 읽는 말
+    init(title: String, first: Bool = false, backName: String = "설정으로") {
         isFirst = first
+        back = RoundButton(.left, label: backName, iconSize: 16)
         super.init(frame: .zero)
         backgroundColor = Theme.bg
         heading.font = (first ? TextStyle.big : TextStyle.title).font(zoom)
@@ -143,7 +144,8 @@ final class SettingsPanel: SheetPage {
     let position = SettingRow("읽은 곳 고치기"), backup = SettingRow("백업")
     let text = SettingRow("글자와 화면"), info = SettingRow("본문과 글꼴 정보", line: false)
     private let model: AppModel
-    private let caption = UILabel(), amount = UILabel(), span = UILabel(), credit = UILabel(), divider = UIView()
+    let span = UILabel()                // 시연
+    private let caption = UILabel(), amount = UILabel(), credit = UILabel(), divider = UIView()
 
     /// 874 화면의 318부터
     static var height: CGFloat {
@@ -313,7 +315,7 @@ final class LicensePage: SheetPage {
     }
 
     init() {
-        super.init(title: "SIL 오픈 폰트 라이선스")
+        super.init(title: "SIL 오픈 폰트 라이선스", backName: "본문과 글꼴 정보로")
         label.setLines(Self.license, .small, color: Theme.sub, zoom: zoom)
         add(label)
     }
