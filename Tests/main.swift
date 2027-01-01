@@ -1118,6 +1118,32 @@ do {
     check(phone.lastExport?.position?.text == "창세기 11장까지" && phone.lastExport?.position?.read == 11, "내보낼 때의 자리")
 }
 
+// MARK: 되돌리기가 새로 쓴 글을 덮지 않는다
+do {
+    set(hour: 12, day: 1)
+    let s = open("undo-line")
+    let v = Ref(8, 1, 16)
+    must { try s.setLine(v, "옛 글"); try s.setLine(v, ""); try s.restoreLine(v, "옛 글") }
+    check(s.line(v) == "옛 글", "한 줄 지움 → 되돌림이면 살아남")
+    must { try s.setLine(v, ""); try s.setLine(v, "새 글"); try s.restoreLine(v, "옛 글") }
+    check(s.line(v) == "새 글", "한 줄 지움 → 새로 씀 → 되돌림이면 새 글")
+
+    var gone = must { try s.erase([v]) }
+    check(gone == [v], "함께 지운 한 줄의 절")
+    must { try s.paint([v]); try s.unerase([v], lines: gone) }
+    check(s.line(v) == "새 글", "칠 지움 → 칠함 → 되돌림이면 한 줄 살아남")
+    gone = must { try s.erase([v]) }
+    must { try s.paint([v]); try s.setLine(v, "셋째"); try s.unerase([v], lines: gone) }
+    check(s.line(v) == "셋째", "칠 지움 → 칠함 → 새 한 줄 → 되돌림이면 새 글")
+    gone = must { try s.erase([v]) }
+    must { try s.paint([v]); try s.erase([v]); try s.unerase([v], lines: gone) }      // 칠하기를 되돌려 다시 지운 뒤
+    check(s.line(v) == "셋째", "다시 지운 뒤에 되돌려도 한 줄 살아남")
+    must { try s.setLine(v, "") }
+    gone = must { try s.erase([v]) }
+    must { try s.unerase([v], lines: gone) }
+    check(gone.isEmpty && s.line(v) == nil && s.highlighted.contains(v), "먼저 지운 한 줄은 칠을 되돌려도 안 살아남")
+}
+
 // MARK: 시간 재기
 if CommandLine.arguments.contains("--perf") {
     func ms(_ name: String, _ body: () -> Void) {

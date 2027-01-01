@@ -284,25 +284,37 @@ final class Store {
     }
 
     /// 칠 지우기(한 줄도 지워진다)
-    func erase(_ refs: [Ref]) throws {
+    /// 이번에 칠과 함께 지운 한 줄의 절을 돌려준다(되돌리기가 이것을 살린다)
+    @discardableResult
+    func erase(_ refs: [Ref]) throws -> [Ref] {
+        var gone: [Ref] = []
         try change { r in
-            for k in refs.map(\.key) {
+            for ref in refs {
+                let k = ref.key
                 guard let h = r.highlights[k], !h.off else { continue }
                 let at = stamp(h.at, r.lines[k]?.at)
                 r.highlights[k] = Flag(at: at, off: true)
-                if let l = r.lines[k], !l.off { r.lines[k] = Line(at: at, off: true, text: l.text) }
+                if let l = r.lines[k], !l.off {
+                    r.lines[k] = Line(at: at, off: true, text: l.text)
+                    gone.append(ref)
+                }
             }
         }
+        return gone
     }
 
-    /// 지우기 되돌리기: 함께 지워진 한 줄(시각이 같은 것)도 살린다
-    func unerase(_ refs: [Ref]) throws {
+    /// 지우기 되돌리기: 꺼진 칠을 켜고, 함께 지워진 한 줄도 살린다. 함께 지워진 한 줄은 lines(erase가 돌려준 것)이거나
+    /// 칠과 시각이 같은 것이다. 그 뒤에 다시 칠했어도 살리고, 새로 쓴 한 줄은 켜져 있으므로 건드리지 않는다.
+    func unerase(_ refs: [Ref], lines: [Ref] = []) throws {
         try change { r in
-            for k in refs.map(\.key) {
-                guard let h = r.highlights[k], h.off else { continue }
+            for ref in refs {
+                let k = ref.key
+                guard let h = r.highlights[k] else { continue }
+                let back = r.lines[k].flatMap { $0.off && (lines.contains(ref) || (h.off && $0.at == h.at)) ? $0 : nil }
+                guard h.off || back != nil else { continue }
                 let at = stamp(h.at, r.lines[k]?.at)
                 r.highlights[k] = Flag(at: at, off: false)
-                if let l = r.lines[k], l.off, l.at == h.at { r.lines[k] = Line(at: at, off: false, text: l.text) }
+                if let back { r.lines[k] = Line(at: at, off: false, text: back.text) }
             }
         }
     }
@@ -324,6 +336,11 @@ final class Store {
                 r.lines[k] = Line(at: at, off: false, text: text)
             }
         }
+    }
+
+    /// 지운 한 줄 되살리기. 그 절에 그사이 새로 쓴 한 줄이 있으면 덮지 않는다.
+    func restoreLine(_ ref: Ref, _ text: String) throws {
+        if line(ref) == nil { try setLine(ref, text) }
     }
 
     var highlighted: [Ref] { records.highlights.filter { !$0.value.off }.keys.compactMap { Ref(key: $0) }.sorted() }

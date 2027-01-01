@@ -88,9 +88,11 @@ final class MemoHost: NSObject, UITextViewDelegate {
     /// false면 창을 닫지 않는다
     private func closed() -> Bool {
         guard save(closing: true) else { return false }
+        let written = draft.flatMap { $0.original.isEmpty ? nil : $0.id }      // 전에 써 둔 메모면
         draft = nil
         onClosed?()
         onChange?()
+        if let written, store?.records.memos[written]?.off == true { offerUndo(written) }     // 비워서 지운 것
         return true
     }
 
@@ -182,6 +184,10 @@ final class MemoHost: NSObject, UITextViewDelegate {
     private func setDeleted(_ id: String, _ deleted: Bool) {
         do { try model.write { try $0.setMemo(id, deleted: deleted) } }
         catch { onFail?("저장하지 못했어요"); return }
-        if deleted { ToastView.show("메모를 지웠어요", in: host) { [weak self] in self?.setDeleted(id, false) } }
+        if deleted { offerUndo(id) }
+    }
+
+    private func offerUndo(_ id: String) {
+        ToastView.show("메모를 지웠어요", in: host) { [weak self] in self?.setDeleted(id, false) }
     }
 }

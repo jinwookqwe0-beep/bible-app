@@ -72,6 +72,8 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
     private(set) var turnMain = 0.0       // 넘기며 화면 스레드에서 장을 바꾼 가장 긴 ms(시연에서 적는다)
     private(set) var aheadMain = 0.0      // 밖에서 만든 옆 장을 담는 데 화면 스레드가 쓴 가장 긴 ms(시연에서 적는다)
     private var halfReturn: CGFloat?      // 본문 보기 전의 스크롤 자리
+    private weak var lineToast: ToastView?      // "한 줄을 지웠어요" 띠와 그 절
+    private var lineToastRef: Ref?
     private var wasFloating = false
     // 읽던 자리
     private var held: (anchor: ReadAnchor, screenY: CGFloat)?
@@ -582,7 +584,7 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
 
     /// 단추로 다른 장에. 성경 순서로 뒤의 장이면 오른쪽에서 들어온다.
     func press(go target: ChapterRef) {
-        guard pending == nil, !animating, target != chapter, lineEditor.finish() else { return }
+        guard pending == nil, !animating, target != chapter, lineEditor.finish(), leaveMemo() else { return }
         go(to: target)
     }
 
@@ -600,7 +602,7 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
         guard pending == nil, !animating, lineEditor.finish() else { return }
         guard store != nil else { return showNote(Self.noStore) }
         let c = chapter, state = ending(c)
-        guard case .mark(let target) = state.kind else { return }
+        guard case .mark(let target) = state.kind, leaveMemo() else { return }
         let old = state.header?.fraction
         let shown = current
         shown.end.hold = true                // 체크된 큰 단추가 화면에서 나갈 때까지
@@ -644,7 +646,7 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
     }
 
     private func undoRead() {
-        guard pending == nil, !animating, store != nil else { return }
+        guard pending == nil, !animating, store != nil, leaveMemo() else { return }
         let c = chapter
         releaseEnd()
         do {
@@ -654,6 +656,21 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
         }
         end.alpha = 0
         Motion.brisk.run(fromCurrent: false) { self.end.alpha = 1 }
+    }
+
+    /// 본문 보기 중에 장 끝 단추로 움직이기 전에 쓰는 메모 창을 저장하고 닫는다. false면 움직이지 않는다(글은 창에 남는다).
+    private func leaveMemo() -> Bool {
+        guard memos.isWriting else { return true }
+        guard memos.save() else { return false }
+        if halfReturn != nil {          // 읽던 자리로 돌아가는 움직임 없이 치운다
+            page.selected = selection.verses
+            page.redraw(fading: 0)
+            current.underline.update(page)
+            halfReturn = nil
+            current.trim()
+        }
+        memo.close()
+        return !memos.isWriting
     }
 
     // MARK: 막대와 머리
@@ -820,18 +837,17 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
     private func paint() {
         guard store != nil else { return showNote(Self.noStore) }
         let chosen = refs(selection.sorted), erase = selection.verses.isSubset(of: page.highlighted)
-        let hadLine = chosen.contains { store?.line($0) != nil }
-        var new: [Ref] = []
+        var new: [Ref] = [], lines: [Ref] = []
         do {
             // 저장하면 알림이 와서 다시 배치한다
-            try model.write { if erase { try $0.erase(chosen) } else { new = try $0.paintNew(chosen) } }
+            try model.write { if erase { lines = try $0.erase(chosen) } else { new = try $0.paintNew(chosen) } }
         } catch {
             return showNote("저장하지 못했어요")
         }
         if erase {
             clearSelection()
-            ToastView.show(hadLine ? "칠과 한 줄을 지웠어요" : "칠을 지웠어요", in: view) { [weak self] in
-                self?.change { try $0.unerase(chosen) }
+            ToastView.show(lines.isEmpty ? "칠을 지웠어요" : "칠과 한 줄을 지웠어요", in: view) { [weak self, lines] in
+                self?.change { try $0.unerase(chosen, lines: lines) }
             }
         } else {
             showPainted(chosen, new)
@@ -924,11 +940,13 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
             return false
         }
         if text.isEmpty { lineGone(ref, old) }
+        else if ref == lineToastRef { lineToast?.removeFromSuperview() }     // 눌러도 아무 일 없는 되돌리기를 남기지 않는다
         return true
     }
 
     private func lineGone(_ ref: Ref, _ old: String) {
-        ToastView.show("한 줄을 지웠어요", in: view) { [weak self] in self?.change { try $0.setLine(ref, old) } }
+        lineToastRef = ref
+        lineToast = ToastView.show("한 줄을 지웠어요", in: view) { [weak self] in self?.change { try $0.restoreLine(ref, old) } }
     }
 
     /// 자판이 올라오면 쓰는 절의 마지막 줄이 칸에 가리지 않을 만큼만 올린다. 다 쓴 뒤 도로 내리지 않는다.

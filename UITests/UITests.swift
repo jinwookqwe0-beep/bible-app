@@ -524,4 +524,115 @@ final class UITests: XCTestCase {
         XCTAssertFalse(verses(app, "1절 ").exists, "지어낸 글이 보임")
         shot("ui-plain-bible")
     }
+
+    // MARK: 글과 기록을 잃지 않는 길
+
+    /// 본문 보기 중에는 화면 가운데가 메모 창이라, 창 위쪽의 본문만 끌어 장 끝 단추를 올린다
+    private func scrollAbove(_ app: XCUIApplication, until element: XCUIElement) {
+        for _ in 0..<25 {
+            if element.exists && element.isHittable && element.frame.midY < 290 { break }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.31))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.14)))
+        }
+        sleep(1)
+    }
+
+    /// 1절로 메모를 쓰기 시작하고 "본문 보기"까지
+    private func writeInHalf(_ app: XCUIApplication, _ words: String) {
+        verses(app, "1절 ").tap()
+        let memo = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "메모로 빼기")).firstMatch
+        XCTAssertTrue(memo.waitForExistence(timeout: 10), "절 메뉴가 안 뜸")
+        memo.tap()
+        let text = app.textViews["메모"]
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "메모 창이 안 뜸")
+        sleep(2)
+        text.typeText(words)
+        app.buttons["본문 보기"].tap()
+        sleep(1)
+    }
+
+    /// 통독의 오늘 마지막 장에서 본문 보기 중에 "읽음": 메모를 저장해 닫고 통독으로 간다
+    func testReadClosesMemoFromBodyView() {
+        let app = launch(["-demo", "home-idle"])
+        let start = app.buttons["12장 읽기"]
+        XCTAssertTrue(start.waitForExistence(timeout: 90), "오늘 자리가 안 뜸")
+        sleep(3)
+        start.tap()
+        XCTAssertTrue(chapter(app, "창세기 12장").waitForExistence(timeout: 10), "12장이 안 열림")
+        sleep(1)
+        writeInHalf(app, "본문을 보며 남긴 말")
+        let done = app.buttons["12장 읽음"]
+        scrollAbove(app, until: done)
+        done.tap()
+        XCTAssertTrue(app.buttons["이어서 13장 읽기"].waitForExistence(timeout: 10), "통독으로 안 돌아옴")
+        sleep(1)
+        XCTAssertFalse(app.textViews["메모"].exists, "메모 창이 남음")
+        XCTAssertEqual(app.keyboards.count, 0, "자판이 남음")
+        shot("ui-memo-closed-plan")
+        XCTAssertTrue(app.buttons["메모"].isHittable, "막대가 안 눌림")
+        app.buttons["메모"].tap()
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "본문을 보며 남긴 말")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "메모 탭에 글이 없음")
+    }
+
+    /// 자유 읽기에서 본문 보기 중에 "다음 장": 메모 창이 닫히고 새 장은 맨 위에서 시작한다
+    func testNextChapterClosesMemoAndStartsAtTop() {
+        let app = launch(["-demo", "idle"])
+        XCTAssertTrue(chapter(app, "룻기 1장").waitForExistence(timeout: 90), "본문이 안 뜸")
+        sleep(3)
+        writeInHalf(app, "다음 장 전에 남긴 말")
+        let next = app.buttons["룻기 2장"]
+        scrollAbove(app, until: next)
+        next.tap()
+        XCTAssertTrue(chapter(app, "룻기 2장").waitForExistence(timeout: 10), "2장으로 안 넘어감")
+        sleep(1)
+        XCTAssertFalse(app.textViews["메모"].exists, "메모 창이 남음")
+        let first = verses(app, "1절 ")
+        XCTAssertTrue(first.isHittable && first.frame.minY < 320, "새 장이 맨 위가 아님: \(first.frame)")
+        shot("ui-memo-closed-next")
+    }
+
+    /// 쓴 메모를 다 지우고 "완료"하면 되돌리기 띠가 뜨고, 누르면 돌아온다
+    private func emptyAndUndo(_ app: XCUIApplication, _ name: String) {
+        let text = app.textViews["메모"]
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "쓰는 칸이 없음")
+        sleep(2)
+        let count = (text.value as? String)?.count ?? 0
+        XCTAssertGreaterThan(count, 0, "쓴 글이 없음")
+        text.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: count + 2))
+        app.buttons["완료"].tap()
+        XCTAssertTrue(app.staticTexts["메모를 지웠어요"].waitForExistence(timeout: 10), "\(name): 되돌리기 띠가 없음")
+        shot("ui-memo-emptied-\(name)")
+        app.buttons["되돌리기"].tap()
+    }
+
+    func testEmptiedMemoCanBeUndoneInMemoTab() {
+        let app = launch(["-demo", "memos-idle", "-store", "ui-emptied"])
+        XCTAssertTrue(memoRow(app).waitForExistence(timeout: 90), "메모 목록이 안 뜸")
+        sleep(3)
+        memoRow(app).tap()
+        let resume = app.buttons["이어 쓰기"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 10), "메모 창이 안 뜸")
+        resume.tap()
+        emptyAndUndo(app, "tab")
+        XCTAssertTrue(memoRow(app).waitForExistence(timeout: 10), "되돌렸는데 메모가 없음")
+    }
+
+    func testEmptiedMemoCanBeUndoneInBible() {
+        let app = launch(["-demo", "memos-idle", "-store", "ui-emptied-bible"])
+        XCTAssertTrue(memoRow(app).waitForExistence(timeout: 90), "메모 목록이 안 뜸")
+        sleep(3)
+        memoRow(app).tap()
+        let resume = app.buttons["이어 쓰기"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 10), "메모 창이 안 뜸")
+        resume.tap()
+        let body = app.buttons["본문 보기"]
+        XCTAssertTrue(body.waitForExistence(timeout: 10), "본문 보기가 없음")
+        sleep(1)
+        body.tap()          // 성경 탭이 이어받아 쓴다
+        sleep(2)
+        emptyAndUndo(app, "bible")
+        app.buttons["메모"].tap()
+        XCTAssertTrue(memoRow(app).waitForExistence(timeout: 10), "되돌렸는데 메모가 없음")
+    }
 }
