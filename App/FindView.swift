@@ -612,6 +612,7 @@ final class ChipGrid: UIView {
     private let layout: PickLayout, width: CGFloat
     private let isRead: (ChapterRef) -> Bool, here: () -> ChapterRef?
     private let menu: ChipMenu?
+    var dress: ((ChapterTile, ChapterRef) -> Void)?
     private let onTap: (ChapterRef) -> Void
     private var made: Set<Int> = []
 
@@ -643,6 +644,7 @@ final class ChipGrid: UIView {
         let w = (width - 40 - CGFloat(columns - 1) * gap) / CGFloat(columns)
         tile.frame = CGRect(x: 20 + CGFloat(i % columns) * (w + gap), y: 2 + CGFloat(i / columns) * (h + gap), width: w, height: h)
         tile.chapter = c
+        dress?(tile, c)
         menu?.attach(tile, c)
         tile.addAction(UIAction { [weak self] _ in self?.onTap(c) }, for: .touchUpInside)
         addSubview(tile)

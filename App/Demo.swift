@@ -209,6 +209,12 @@ final class Demo {
             check(root.currentTab == .plan, "통독 화면으로 안 넘어감")
         case "turn": await turns()
         case "turn-short": await turns(short: true)
+        case "turn-button":                                     // 장 끝 "다음" 단추로 넘기기
+            await freeEnd()
+            await wait(1)
+            press(end: reader.end.goButtons.last)
+            await wait(1.5)
+            at(8, 2, "단추로 안 넘어감")
         case "bar-video": await barMoves()
         case "settings": await openSettings()
         case "settings-keep": await settingsKeep()
@@ -806,7 +812,8 @@ final class Demo {
         await toEnd(602, finger: true)
         press(end: reader.end.readButton)
         await wait(0.45)
-        check(root.currentTab == .plan && today?.headingText == "오늘", "앞 상태로 들어오지 않음 \(today?.headingText ?? "없음")")
+        // 동작 줄이기는 0.2초 뒤에 바로 새 상태라 앞 상태를 보지 않는다
+        check(root.currentTab == .plan && (Theme.reduceMotion || today?.headingText == "오늘"), "앞 상태로 들어오지 않음 \(today?.headingText ?? "없음")")
         await wait(1.5)
         checkToday("오늘 다 읽었어요", "창세기 12장", "이어서 13장 읽기")
         check(root.plan.countText == "12장 읽음", root.plan.countText)
@@ -2040,6 +2047,10 @@ extension Demo {
 
     private var rootToast: ToastView? { found(ToastView.self, in: root.view) }
 
+    private func count<T: UIView>(_ type: T.Type, in view: UIView) -> Int {
+        view.subviews.reduce(view is T ? 1 : 0) { $0 + count(type, in: $1) }
+    }
+
     private func pressUndo() async {
         guard let rootToast, let undo = found(UIButton.self, in: rootToast) else { return check(false, "되돌리기 띠 없음") }
         press(undo)
@@ -2172,7 +2183,13 @@ extension Demo {
         check(page.cancel.title(for: .normal) == "새로 시작하기", "처음 화면의 단추")
         switch scene {
         case "restore-cancel":
-            press(page.cancel)
+            // "다른 백업 고르기"로 두 번째 파일을 고른 것: 새 화면 하나만 남는다
+            root.pickedBackup(backupFile([Self.common, Self.theirs]))
+            await wait(1.2)
+            guard let again = root.restorePage as? RestorePage, again !== page else { return check(false, "다시 고른 화면 없음") }
+            check(again.tally.texts == ["창세기 9장까지", "메모 9개, 칠한 절 12곳"] && count(RestorePage.self, in: root.view) == 1,
+                  "다시 고른 것 \(again.tally.texts)")
+            press(again.cancel)
             await wait(1.2)
             check(root.position === view && !view.accessibilityElementsHidden && root.sheet?.isOpen != true && tallies == [0, 0, 0], "처음 화면으로 안 돌아옴")
         case "restore-done", "restore-copies", "restore-undo", "restore-stale":
@@ -2208,6 +2225,7 @@ extension Demo {
         check(page.keepMine.accessibilityValue == "백업에만 있는 메모 2개, 칠한 절 2곳이 빠져요", "폰 것만 \(page.keepMine.accessibilityValue ?? "")")
         check(page.keepBackup.accessibilityValue == "이 폰에만 있는 읽은 장 2개, 메모 1개, 칠한 절 4곳이 빠져요", "백업 것만 \(page.keepBackup.accessibilityValue ?? "")")
         check(recordsBytes == bytes, "고르기만 했는데 바뀜")
+        if scene == "differ-ui" { return }                      // 손짓 시험이 검사한다
         switch scene {
         case "differ-merge", "differ-theirs":
             press(scene == "differ-merge" ? page.merge : page.keepBackup)
@@ -2216,7 +2234,11 @@ extension Demo {
             await pressUndo()
             check(tallies == [11, 8, 14], "되돌리기 \(tallies)")
         case "differ-mine":
-            press(page.keepMine)
+            root.pickedBackup(url)                              // 다시 고르기
+            await wait(1.2)
+            guard let again = root.restorePage as? DifferPage, again !== page else { return check(false, "다시 고른 화면 없음") }
+            check(count(DifferPage.self, in: root.view) == 1, "견주는 화면이 겹침")
+            press(again.keepMine)
             await wait(1.2)
             check(sheet.isOpen && sheet.current === root.backupPage && recordsBytes == bytes, "이 폰 것만: 바뀌었거나 안 닫힘")
         default: break      // differ-page: 시안 04-서로다를때

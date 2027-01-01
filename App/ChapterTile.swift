@@ -9,6 +9,8 @@ final class ChapterTile: UIControl {
     private let check = UIImageView()
     var chapter: ChapterRef?            // 길게 누르기가 있는 칸만
     weak var menu: ChipMenu?
+    var spoken: (() -> String)?         // 읽은 곳 고르기: 권 이름까지, "고름"
+    var plainWhenRead = false { didSet { style() } }    // 읽은 곳 고르기: 테두리 칸도 읽음이면 보통 굵기(시안 first)
     var isRead: Bool { didSet { style() } }
     var isHere: Bool { didSet { style() } }
 
@@ -31,12 +33,16 @@ final class ChapterTile: UIControl {
         backgroundColor = isRead ? Theme.blend(Theme.bg, Theme.tone(tone), 0.2, dark: 0.34) : isHere ? Theme.bg : Theme.pale
         layer.borderWidth = isHere ? 2 : 0
         layer.borderColor = Theme.ink.resolvedColor(with: traitCollection).cgColor
-        label.font = (isHere ? TextStyle.tileOn : TextStyle.tile).font(Theme.scale)
+        label.font = (isHere && !(plainWhenRead && isRead) ? TextStyle.tileOn : TextStyle.tile).font(Theme.scale)
         label.textColor = Theme.ink
         check.image = isRead ? Icon.check.image(size: 13, color: Theme.toneInk(tone).resolvedColor(with: traitCollection), width: 3.4) : nil
-        accessibilityLabel = "\(number)\(unit)" + (isRead ? ", 읽음" : "")
         accessibilityTraits = isHere ? [.button, .selected] : .button
         setNeedsLayout()
+    }
+
+    override var accessibilityLabel: String? {
+        get { spoken?() ?? "\(number)\(unit)" + (isRead ? ", 읽음" : "") }
+        set {}
     }
 
     /// 길게 누르기 메뉴와 같은 것을 VoiceOver에도

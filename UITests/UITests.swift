@@ -253,8 +253,9 @@ final class UITests: XCTestCase {
         field.typeText("등불")
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH %@", "창세기 12:4.")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 15), "결과가 안 나옴")
-        shot("ui-search")
+        let found = row.waitForExistence(timeout: 15)
+        shot("ui-search")               // 안 나왔을 때의 화면도 남는다
+        XCTAssertTrue(found, "결과가 안 나옴")
         row.tap()
         XCTAssertTrue(chapter(app, "창세기 12장").waitForExistence(timeout: 10), "결과가 안 열림")
     }
@@ -306,7 +307,7 @@ final class UITests: XCTestCase {
     /// 처음 화면에서 창세기 12장을 고르고 시작 → 껐다 켜도 처음 화면이 안 나오고 12장까지 읽음
     func testFirstScreenPickAndRestart() {
         var app = launch(["-demo", "first-ui", "-store", "ui-first"])
-        let chapter = app.buttons["12장"]
+        let chapter = app.buttons["창세기 12장"]
         XCTAssertTrue(chapter.waitForExistence(timeout: 90), "처음 화면이 안 뜸")
         sleep(2)
         chapter.tap()
@@ -365,8 +366,9 @@ final class UITests: XCTestCase {
     func testExportCancelKeepsLastBackup() {
         let app = openExportPicker("ui-export-cancel")
         let cancel = button(app, ["Cancel", "취소"])
-        XCTAssertTrue(cancel.waitForExistence(timeout: 30), "고르기 창이 안 뜸")
-        shot("ui-export-picker")
+        let shown = cancel.waitForExistence(timeout: 30)
+        shot("ui-export-picker")        // 안 떴을 때의 화면도 남는다
+        XCTAssertTrue(shown, "고르기 창이 안 뜸")
         cancel.tap()
         XCTAssertTrue(app.staticTexts["아직 백업이 없어요"].waitForExistence(timeout: 10), "취소했는데 백업한 것으로 남음")
     }
@@ -383,6 +385,95 @@ final class UITests: XCTestCase {
         if replace.waitForExistence(timeout: 3) { replace.tap() }
         XCTAssertTrue(app.staticTexts["마지막 백업"].waitForExistence(timeout: 15), "저장했는데 백업한 때가 안 남음")
         shot("ui-export-saved")
+    }
+
+    /// 아이폰 기본 접근성 검사. 걸린 것은 파일에 모두 적고 실패로 치지 않는다(보고서에 옮긴다).
+    private func audit(_ app: XCUIApplication, _ screen: String, into found: inout [String], file: String) {
+        sleep(1)
+        var lines: [String] = []
+        do {
+            try app.performAccessibilityAudit { issue in
+                var place = ""
+                if let element = issue.element, element.exists {
+                    let f = element.frame
+                    place = " [\(element.label)] \(Int(f.width))x\(Int(f.height)) @\(Int(f.minX)),\(Int(f.minY))"
+                }
+                lines.append("\(screen): \(issue.compactDescription)\(place)")
+                return true
+            }
+        } catch { lines.append("\(screen): 검사를 못 돌림 \(error)") }
+        found += lines.isEmpty ? ["\(screen): 걸린 것 없음"] : lines
+        write(found, file)          // 뒤에서 실패해도 여기까지는 남는다
+    }
+
+    private func write(_ found: [String], _ name: String) {
+        guard let folder = ProcessInfo.processInfo.environment["OUT_DIR"] else { return }
+        try? found.joined(separator: "\n").write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).txt"),
+                                                  atomically: true, encoding: .utf8)
+    }
+
+    /// 통독, 읽기, 고르기, 메모, 설정, 백업을 한 번 켜서 검사한다. 읽기에서는 절 덩어리를 센다.
+    func testAccessibilityMain() {
+        var found: [String] = []
+        let app = launch(["-demo", "backup-ui", "-store", "ui-audit"])
+        XCTAssertTrue(app.buttons["설정"].waitForExistence(timeout: 90), "통독이 안 뜸")
+        sleep(2)
+        audit(app, "통독", into: &found, file: "audit-main")
+        app.buttons["성경"].tap()
+        XCTAssertTrue(chapter(app, "룻기 1장").waitForExistence(timeout: 10), "본문이 안 뜸")
+        sleep(1)
+        // 절 하나가 한 덩어리: 룻기 1장은 22절. 머리글은 위의 권과 장 단추
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+절 .*")).count, 22, "절 덩어리 수")
+        audit(app, "읽기", into: &found, file: "audit-main")
+        chapter(app, "룻기 1장").tap()
+        XCTAssertTrue(app.buttons["닫기"].waitForExistence(timeout: 10), "고르기 창이 안 뜸")
+        audit(app, "고르기", into: &found, file: "audit-main")
+        app.buttons["닫기"].tap()
+        sleep(1)
+        app.buttons["메모"].tap()
+        audit(app, "메모", into: &found, file: "audit-main")
+        app.buttons["통독"].tap()
+        sleep(1)
+        app.buttons["설정"].tap()
+        XCTAssertTrue(app.buttons["백업"].waitForExistence(timeout: 10), "설정이 안 뜸")
+        audit(app, "설정", into: &found, file: "audit-main")
+        app.buttons["백업"].tap()
+        XCTAssertTrue(app.buttons["파일로 내보내기"].waitForExistence(timeout: 10), "백업 화면이 안 뜸")
+        audit(app, "백업", into: &found, file: "audit-main")
+    }
+
+    func testAccessibilityFirst() {
+        var found: [String] = []
+        let app = launch(["-demo", "first-ui", "-store", "ui-audit-first"])
+        XCTAssertTrue(app.buttons["창세기 1장부터 시작"].waitForExistence(timeout: 90), "처음 화면이 안 뜸")
+        sleep(2)
+        audit(app, "처음", into: &found, file: "audit-first")
+    }
+
+    func testAccessibilityDiffer() {
+        var found: [String] = []
+        let app = launch(["-demo", "differ-ui", "-store", "ui-audit-differ"])
+        XCTAssertTrue(app.buttons["합치기"].waitForExistence(timeout: 90), "견주는 화면이 안 뜸")
+        sleep(2)
+        audit(app, "견주기", into: &found, file: "audit-differ")
+    }
+
+    /// 홈 화면의 아이콘(밝게, 어둡게) 사진
+    func testHomeScreenIcon() {
+        XCUIDevice.shared.press(.home)
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let icon = home.icons["Bible"]
+        for _ in 0..<4 {
+            sleep(1)
+            if icon.exists && icon.isHittable { break }
+            home.swipeLeft()
+        }
+        shot("ui-home-icon")
+        XCTAssertTrue(icon.exists, "홈 화면에 아이콘이 없음")
+        XCUIDevice.shared.appearance = .dark
+        sleep(4)
+        shot("ui-home-icon-dark")
+        XCUIDevice.shared.appearance = .light
     }
 
     func testPlainLaunchHasNoDemoText() {

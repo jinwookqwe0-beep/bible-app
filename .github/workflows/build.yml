@@ -105,6 +105,10 @@ jobs:
           zip -qry out/Bible.ipa Payload
           # 설치 파일에 UI 시험이나 시연 결과가 섞이지 않았는지
           if unzip -l out/Bible.ipa | grep -Ei 'xctest|PlugIns|result-.*\.txt'; then exit 1; fi
+          # 아이콘이 설치 파일 안에 들어갔는지
+          unzip -l out/Bible.ipa > out/ipa-files.txt
+          grep 'Payload/Bible.app/Assets.car' out/ipa-files.txt
+          unzip -p out/Bible.ipa Payload/Bible.app/Info.plist | plutil -extract CFBundleIcons json -o - - | tee out/icons.json
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.simbuild.outcome == 'success' }}

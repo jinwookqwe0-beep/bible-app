@@ -59,6 +59,12 @@ final class PositionView: UIView {
                                 self?.pick.shows(c, real: { model.store?.isRead($0) ?? false }) ?? false
                             },
                             here: { [weak self] in self?.pick.through }, menu: nil)     // 길게 누르기는 바로 저장돼서 끈다
+        list.dress = { [weak self] tile, c in
+            tile.plainWhenRead = true
+            tile.spoken = { [weak self, weak tile] in
+                Canon.title(c) + (self?.pick.chosen == c ? ", 고름" : tile?.isRead == true ? ", 읽음" : "")
+            }
+        }
         list.onChoose = { [weak self] in self?.tap($0) }
         return list
     }

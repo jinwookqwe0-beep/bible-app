@@ -12,6 +12,7 @@ final class BookList: UIView, UIScrollViewDelegate {
     let isRead: (ChapterRef) -> Bool
     let here: () -> ChapterRef?             // 테두리를 두를 장
     private let menu: ChipMenu?             // 길게 누르기. 없으면 끔
+    var dress: ((ChapterTile, ChapterRef) -> Void)?     // 만든 장 칸에 더할 것(읽은 곳 고르기)
     private let start: (book: Int, chapter: Int?)
     let pick = PickLayout(scale: Double(Theme.scale))
 
@@ -130,6 +131,7 @@ final class BookList: UIView, UIScrollViewDelegate {
         // 보이는 줄부터 만들고 나머지는 다음 차례에
         let start = CFAbsoluteTimeGetCurrent()
         let grid = ChipGrid(book: book, width: bounds.width, layout: pick, isRead: isRead, here: here, menu: menu) { [weak self] in self?.onChoose?($0) }
+        grid.dress = dress
         let step = pick.tileHeight + PickLayout.gap
         let firstRow = Int((offset - pick.top(book, open: book) - pick.rowHeight) / step)
         grid.build(rows: max(0, firstRow - 1)..<max(0, firstRow) + Int(viewport / step) + 3)

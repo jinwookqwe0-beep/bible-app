@@ -232,3 +232,8 @@
 8 shot  differ-merge        -                  differ-merge
 8 shot  differ-theirs       -                  differ-theirs
 8 shot  differ-mine         -                  differ-mine
+7 video rm-tab-video        -                  home-tab       -delay 3 -reduceMotion 1
+7 video rm-find-video       -                  find-sheet-video -delay 3 -reduceMotion 1
+7 video rm-turn-video       -                  turn-button    -delay 3 -reduceMotion 1
+7 video rm-one-video        -                  home-one-video -delay 3 -reduceMotion 1
+7 video rm-first-video      -                  first-video    -delay 3 -reduceMotion 1
