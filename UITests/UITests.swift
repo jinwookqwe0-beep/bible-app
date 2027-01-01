@@ -365,10 +365,13 @@ final class UITests: XCTestCase {
     /// 진짜 고르기 창을 취소하면 "마지막 백업"은 그대로다
     func testExportCancelKeepsLastBackup() {
         let app = openExportPicker("ui-export-cancel")
-        let cancel = button(app, ["Cancel", "취소"])
+        // 취소 단추의 이름은 iOS 판마다 다르다(X 단추면 "Close/닫기"). 위 막대는 고르기 창에만 있다.
+        let cancel = app.navigationBars.buttons
+            .matching(NSPredicate(format: "label IN %@", ["Cancel", "취소", "Close", "닫기"])).firstMatch
         let shown = cancel.waitForExistence(timeout: 30)
         shot("ui-export-picker")        // 안 떴을 때의 화면도 남는다
-        XCTAssertTrue(shown, "고르기 창이 안 뜸")
+        XCTAssertTrue(shown, "취소 단추가 없음. 위 막대: \(app.navigationBars.buttons.allElementsBoundByIndex.map(\.label)), "
+                      + "단추: \(app.buttons.allElementsBoundByIndex.prefix(30).map(\.label))")
         cancel.tap()
         XCTAssertTrue(app.staticTexts["아직 백업이 없어요"].waitForExistence(timeout: 10), "취소했는데 백업한 것으로 남음")
     }
