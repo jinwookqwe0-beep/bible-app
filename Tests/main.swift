@@ -842,9 +842,12 @@ do {
     // 룻기가 펼쳐진 채 아래의 시편: 넘치는 만큼 올리되 이름은 맨 위
     t = toggle(19, open: 8, offset: 928)
     check(t.open == 19 && t.offset == p.top(19, open: 19), "긴 권은 이름이 맨 위 \(t.offset)")
-    // 창세기 50장까지 내려가서 출애굽기: 창세기 위에 빈 곳을 만들지 않는다
+    // 창세기 50장까지 내려가서 출애굽기: 장 칸이 넘치는 만큼만 올린다
     t = toggle(2, open: 1, offset: p.chipTop(1, 50) - 200)
-    check(t.open == 2 && t.offset == 0, "빈 곳 없이 \(t.offset)")
+    check(t.open == 2 && t.offset == p.top(2, open: 2) + 54 + p.gridHeight(2) - view && t.offset >= 0, "출애굽기 \(t.offset)")
+    // 창세기가 접혀 목록이 짧아지면: 그 자리를 지키려다 창세기 위에 빈 곳을 만들지 않는다
+    t = toggle(8, open: 1, offset: p.top(8, open: 1) - 400)
+    check(t.open == 8 && t.offset == 0, "빈 곳 없이 \(t.offset)")
     t = toggle(66, open: nil, offset: 3564 - view)
     check(t.open == 66 && t.offset == p.height(open: 66) - view, "맨 아래 요한계시록 \(t.offset)")
     t = toggle(8, open: 8, offset: 270)
@@ -878,7 +881,7 @@ do {
     check(e[0].text.hasPrefix("처음") && e[0].marks == [0..<2] && e[1].text.hasSuffix("…"), "앞은 그대로, 뒤는 …")
     e = Query.excerpt(s, find: "나온다", fits: fits)
     check(e.contains { !$0.marks.isEmpty } && e.count == 2, "마지막 낱말도 안 잘림")
-    e = Query.excerpt("가나다 라마바 인애와 성심 사아자 차카타", find: "인애와 성심", fits: { $0.count <= 8 })
+    e = Query.excerpt("가나다 라마바 인애와 성심 사아자 차카타", find: "인애와 성심", fits: { $0.count <= 7 })
     check(e.map { $0.marks.count } == [1, 1] && e[0].text.contains("인애와") && e[1].text.contains("성심"), "두 줄에 걸친 글 \(e.map(\.text))")
     check(Query.excerpt("짧은 절", find: "절", fits: fits) == [ExcerptLine(text: "짧은 절", marks: [3..<4])], "한 줄")
 }

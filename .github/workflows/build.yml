@@ -136,7 +136,7 @@ jobs:
     strategy:
       fail-fast: false      # 하나가 실패해도 나머지 결과는 올라온다
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

@@ -147,6 +147,7 @@ final class Demo {
         check(Theme.fontsLoaded, "마루 부리를 못 읽음")
         check(model.store != nil, "기록 폴더를 못 엶")
         if scene.hasPrefix("home") || scene == "missing-home" { return await home() }
+        if scene.hasPrefix("find") || scene.hasPrefix("missing-find") { return await finding() }
         if scene == "open-early" { return await openEarly() }
         switch scene {
         case "parts", "idle", "read", "tab-plan": break
@@ -835,6 +836,294 @@ final class Demo {
         root.openText(ChapterRef(19, 23))
         check(model.recent.first == ChapterRef(19, 23) && model.recent.count == 3 && model.readMode == .free, "같은 장은 하나")
         await wait(0.8)
+    }
+
+    // MARK: 고르기와 찾기
+
+    /// 사사기까지 232장을 읽고 place를 읽던 중에 창을 연다. 최근 본 곳은 시안의 셋.
+    private func openFind(through last: ChapterRef = ChapterRef(7, 21), at place: ChapterRef = ChapterRef(8, 1)) async -> FindView? {
+        do { try model.write { _ = try $0.correctPosition(through: last) } } catch { check(false, "준비 실패") }
+        for c in [ChapterRef(20, 3), ChapterRef(43, 3), ChapterRef(19, 23)] { model.remember(c) }
+        reader.open(place, mode: .free)
+        await wait(0.6)
+        root.openSearch()
+        await wait(1.2)
+        guard let find = root.find else { check(false, "창이 안 열림"); return nil }
+        notes.append(String(format: "고르기 창 만들기 %.1fms", root.findSeconds * 1000))
+        return find
+    }
+
+    /// 목록 맨 위에서 줄까지의 거리(움직이는 중에는 보이는 자리)
+    private func rowY(_ find: FindView, _ book: Int) -> CGFloat {
+        let row = find.rows[book - 1]
+        return (row.layer.presentation() ?? row.layer).frame.minY - (find.list.layer.presentation() ?? find.list.layer).bounds.minY
+    }
+
+    /// 펼친 권의 이름이 목록 위에서 몇 권째에 있는지
+    private func topBooks(_ find: FindView, _ book: Int) -> Bool {
+        abs(rowY(find, max(1, book - 2))) < 1
+    }
+
+    private func tap(_ find: FindView, row book: Int) { find.rows[book - 1].sendActions(for: .touchUpInside) }
+
+    private func tap(_ find: FindView, chip chapter: Int) {
+        guard let book = find.openBook, let tile = find.grids[book]?.tile(chapter) else { return check(false, "\(chapter) 칸 없음") }
+        press(tile)
+    }
+
+    private func typed(_ find: FindView, _ text: String, keyboard show: Bool = true) async {
+        if show {
+            find.field.becomeFirstResponder()
+            await waitForKeyboard()
+        }
+        find.setQuery(text)
+        await wait(1.5)
+        notes.append(String(format: "찾기 \"%@\" %.0fms, %d줄", text, find.searchSeconds * 1000, find.items.count))
+    }
+
+    private func closed() -> Bool { root.find == nil && root.sheet?.isOpen != true }
+
+    private func finding() async {
+        switch scene {
+        case "find", "find-dark":
+            guard let find = await openFind() else { return }
+            check(find.openBook == 8 && topBooks(find, 8), "여는 자리 \(find.openBook ?? 0) \(rowY(find, 6))")
+            check(find.recentButtons.map { $0.currentTitle ?? "" } == ["시편 23편", "요한복음 3장", "잠언 3장"], "최근")
+            check(find.grids[8]?.tile(1)?.isHere == true, "지금 장 테두리")
+        case "find-long":
+            guard let find = await openFind(through: ChapterRef(19, 61), at: ChapterRef(19, 62)) else { return }
+            await wait(0.5)
+            guard let tile = find.grids[19]?.tile(62) else { return check(false, "62편 칸 없음") }
+            let y = tile.convert(tile.bounds, to: find).minY
+            check(find.openBook == 19 && y > 300 && y < 500, "62편 칸 y\(Int(y))")
+            notes.append(String(format: "시편 장 칸 %.1fms / 전체 %.1fms", find.gridSeconds.first * 1000, find.gridSeconds.total * 1000))
+        case "find-big":
+            guard let find = await openFind(at: ChapterRef(52, 1)) else { return }
+            check(find.openBook == 52 && topBooks(find, 52), "여는 자리")
+        case "find-jump":
+            guard let find = await openFind() else { return }
+            find.segments.select(1)
+            await wait(1)
+            check(abs(rowY(find, 40)) < 1, "마태복음 \(rowY(find, 40))")
+            find.list.contentOffset.y -= 400
+            await wait(0.3)
+            check(find.segments.selectedIndex == 0, "손으로 올려도 구약으로 안 바뀜")
+            find.segments.select(1)
+            await wait(1)
+        case "find-collapse":
+            guard let find = await openFind(through: ChapterRef(19, 61), at: ChapterRef(19, 62)) else { return }
+            find.list.contentOffset.y += 300
+            await wait(0.4)
+            let name = find.convert(CGPoint(x: 120, y: find.list.convert(find.list.bounds, to: find).minY + 20), to: nil)
+            press(name)
+            await wait(1)
+            check(find.openBook == nil && abs(rowY(find, 19)) < 1, "붙은 이름을 눌러도 안 접힘 \(rowY(find, 19))")
+        case "find-toggle":
+            guard let find = await openFind() else { return }
+            func open(_ book: Int, _ name: String, keeps: Bool = true) async {
+                let before = rowY(find, book)
+                tap(find, row: book)
+                await wait(0.8)
+                let after = rowY(find, book)
+                notes.append(String(format: "%@ 펼침 y %.1f → %.1f", name, before, after))
+                check(find.openBook == book && after <= before + 0.5 && after >= -0.5, "\(name) 줄 \(before) → \(after)")
+                if keeps { check(abs(after - before) < 1, "\(name) 줄이 움직임 \(before) → \(after)") }
+            }
+            find.list.contentOffset.y += 150     // 아래로 넘치지 않는 자리: 줄이 그대로여야 한다
+            await wait(0.4)
+            await open(9, "사무엘상")
+            find.list.contentOffset.y = CGFloat(17 * 54 + find.grids[9]!.frame.height) - 200
+            await wait(0.4)
+            await open(19, "시편", keeps: false)
+            notes.append(String(format: "시편 장 칸 %.1fms / 전체 %.1fms", find.gridSeconds.first * 1000, find.gridSeconds.total * 1000))
+            find.list.contentOffset.y = 0
+            await wait(0.4)
+            await open(1, "창세기")
+            find.list.contentOffset.y = find.grids[1]!.frame.height - 100
+            await wait(0.4)
+            await open(2, "출애굽기", keeps: false)
+            check(find.list.contentOffset.y >= -0.5, "창세기 위에 빈 곳")
+            find.list.contentOffset.y = find.list.contentSize.height + find.list.contentInset.bottom - find.list.bounds.height
+            await wait(0.4)
+            await open(66, "요한계시록", keeps: false)
+            tap(find, row: 66)
+            await wait(0.8)
+            check(find.openBook == nil, "다시 눌러도 안 접힘")
+        case "find-pick-video":
+            guard let find = await openFind() else { return }
+            find.list.contentOffset.y += 150
+            await wait(1)
+            let before = rowY(find, 9)
+            tap(find, row: 9)
+            var worst: CGFloat = 0
+            for _ in 0..<40 {
+                await wait(0.012)
+                worst = max(worst, abs(rowY(find, 9) - before))
+            }
+            notes.append(String(format: "누른 줄 흔들림 최대 %.2fpt", worst))
+            check(worst <= 1, "누른 줄이 \(worst)pt 흔들림")
+            await wait(0.6)
+            tap(find, chip: 3)
+            tap(find, chip: 4)      // 두 번 눌러도 한 번만
+            await wait(1.2)
+            check(closed() && model.lastPlace == ChapterRef(9, 3), "3장이 안 열림 \(model.lastPlace.key)")
+        case "find-sheet-video":
+            await wait(1)
+            guard let find = await openFind() else { return }
+            await wait(0.8)
+            tap(find, chip: 2)
+            await wait(1.2)
+            check(closed() && model.lastPlace == ChapterRef(8, 2) && root.currentTab == .bible, "2장이 안 열림")
+        case "find-119", "find-119-video":
+            guard let find = await openFind() else { return }
+            find.list.contentOffset.y = 18 * 54 - 100
+            await wait(0.6)
+            tap(find, row: 19)
+            await wait(0.8)
+            find.list.contentOffset.y = find.grids[19]!.frame.minY + 23 * 56 - 300
+            await wait(0.8)
+            tap(find, chip: 119)
+            await wait(1.5)
+            notes.append(String(format: "시편 119편 열기 %.1fms", find.openSeconds * 1000))
+            check(closed() && model.lastPlace == ChapterRef(19, 119), "119편이 안 열림")
+        case "find-cho":
+            guard let find = await openFind() else { return }
+            await typed(find, "ㅇㅎ")
+            check(find.items.first == .book(6, last: false), "첫소리 결과")
+        case "find-cho-open":
+            guard let find = await openFind() else { return }
+            await typed(find, "ㅇㅎ")
+            find.toggleFound(6)
+            await wait(1)
+            check(find.items.contains(.grid(6)), "그 자리에서 안 펼쳐짐")
+        case "find-word":
+            guard let find = await openFind() else { return }
+            await typed(find, DemoText.word)
+            check(find.items.first == .header(total: 15, old: 9), "개수")
+        case "find-word-dark":
+            guard let find = await openFind() else { return }
+            await typed(find, DemoText.word)
+        case "find-ref":
+            guard let find = await openFind() else { return }
+            await typed(find, "룻 1:16")
+            check(find.items == [.verse(Ref(8, 1, 16)), .chapter(ChapterRef(8, 1), fromTop: true)], "절 카드")
+        case "find-chapter":
+            guard let find = await openFind() else { return }
+            await typed(find, "룻 1")
+            check(find.items == [.chapter(ChapterRef(8, 1), fromTop: false)], "장 카드")
+        case "find-missing":
+            guard let find = await openFind() else { return }
+            await typed(find, "룻 9")
+            check(find.items == [.message("그 자리를 찾지 못했어요", ["룻기는 4장까지 있어요"])], "없는 자리")
+        case "find-none":
+            guard let find = await openFind() else { return }
+            await typed(find, "아가페")
+            guard case .message(let title, _)? = find.items.first, find.items.count == 1 else { return check(false, "없음") }
+            check(title == "‘아가페’는 본문에 없어요", title)
+        case "find-mixed":
+            guard let find = await openFind() else { return }
+            await typed(find, "마")
+            check(find.items.first == .book(40, last: false) && find.items.count > 3, "권과 낱말")
+        case "find-many":
+            guard let find = await openFind() else { return }
+            await typed(find, "다")
+            check(find.items.count > 10000, "한 글자 결과 \(find.items.count)")
+            find.table.scrollToRow(at: IndexPath(row: find.items.count - 1, section: 0), at: .bottom, animated: false)
+            await wait(0.6)
+            find.table.contentOffset.y = 0
+            await wait(0.4)
+            find.setQuery("")
+            await wait(0.6)
+            check(find.items.isEmpty && find.table.isHidden && find.openBook == 8 && topBooks(find, 8), "비우면 보던 자리")
+        case "find-result":
+            guard let find = await openFind() else { return }
+            let reads = model.store?.records
+            await typed(find, DemoText.word)
+            find.tableView(find.table, didSelectRowAt: IndexPath(row: 2, section: 0))
+            await wait(1.5)
+            check(closed() && keyboard == nil && model.lastPlace == ChapterRef(1, 12) && model.readMode == .free, "결과 열기 \(model.lastPlace.key)")
+            let y = reader.page.point(ofVerse: 4).map { reader.page.convert($0, to: nil).y } ?? -1
+            check(y > 60 && y < 700, "4절이 안 보임 y\(Int(y))")
+            check(model.store?.records == reads && model.recent.first == ChapterRef(1, 12), "읽음이 바뀜")
+        case "find-top":
+            guard let find = await openFind() else { return }
+            find.onClose?()
+            await wait(1)
+            await scrollTo(verse: 12, screenY: 200)
+            reader.saveVerse()
+            root.openSearch()
+            await wait(1)
+            guard let again = root.find else { return check(false, "창이 안 열림") }
+            await typed(again, "룻 1:16", keyboard: false)
+            again.choose(ChapterRef(8, 1), fromTop: true)
+            await wait(1.2)
+            check(reader.scroll.contentOffset.y < 1 && model.lastVerse == nil, "처음부터 \(reader.scroll.contentOffset.y)")
+        case "find-same":
+            guard let find = await openFind() else { return }
+            find.onClose?()
+            await wait(1)
+            reader.open(ChapterRef(8, 1), mode: .plan)
+            await wait(0.6)
+            await scrollTo(verse: 9, screenY: 200)
+            let kept = reader.scroll.contentOffset.y
+            root.select(.plan)
+            await wait(0.6)
+            root.openSearch()
+            await wait(1)
+            guard let again = root.find else { return check(false, "창이 안 열림") }
+            tap(again, chip: 1)
+            await wait(1.2)
+            check(closed() && root.currentTab == .bible && model.readMode == .plan, "같은 장")
+            check(abs(reader.scroll.contentOffset.y - kept) < 1, "스크롤 자리 \(kept) → \(reader.scroll.contentOffset.y)")
+        case "find-plan-row":
+            await planRecords(perDay: 1, through: ChapterRef(1, 11))
+            guard let row = root.plan.bookRows[3] else { return check(false, "레위기 줄 없음") }
+            press(row)
+            await wait(1.2)
+            guard let find = root.find else { return check(false, "창이 안 열림") }
+            check(find.openBook == 3 && topBooks(find, 3), "레위기가 안 펼쳐짐")
+            let reads = model.store?.records
+            tap(find, chip: 2)
+            await wait(1.2)
+            check(closed() && root.currentTab == .bible && model.lastPlace == ChapterRef(3, 2) && model.readMode == .free, "고르기")
+            check(model.store?.records == reads && model.recent.first == ChapterRef(3, 2), "읽음이 바뀜")
+        case "find-hold":
+            guard let find = await openFind() else { return }
+            guard let tile = find.grids[8]?.tile(3), let chapter = tile.chapter else { return check(false, "칸 없음") }
+            let actions = root.pickerMenu.actions(chapter)
+            check(actions.map(\.title) == ["3장만 읽음으로", "3장까지 모두 읽음으로"], "메뉴")
+            check(tile.accessibilityCustomActions?.map(\.name) == actions.map(\.title), "VoiceOver 동작")
+            root.pickerMenu.perform(actions[1], on: chapter)
+            await wait(0.8)
+            check((1...3).allSatisfy { isRead(ChapterRef(8, $0)) } && find.grids[8]?.tile(2)?.isRead == true, "읽음으로 안 바뀜")
+            check(find.subviews.contains { $0 is ToastView }, "띠가 창 안에 없음")
+            check(root.pickerMenu.actions(chapter).map(\.title) == ["안 읽음으로"], "읽은 칸 메뉴")
+        case "find-hold-undo":
+            guard let find = await openFind() else { return }
+            guard let chapter = find.grids[8]?.tile(3)?.chapter else { return check(false, "칸 없음") }
+            let before = model.store?.records.reads.filter { !$0.value.off }.count
+            root.pickerMenu.perform(root.pickerMenu.actions(chapter)[1], on: chapter)
+            await wait(0.8)
+            guard let toast = find.subviews.compactMap({ $0 as? ToastView }).first,
+                  let undo = toast.subviews.compactMap({ $0 as? UIButton }).first else { return check(false, "되돌리기 없음") }
+            press(undo)
+            await wait(0.8)
+            check(model.store?.records.reads.filter { !$0.value.off }.count == before && find.grids[8]?.tile(2)?.isRead == false, "되돌리기")
+        case "missing-find", "missing-find-word":
+            root.openSearch()
+            await wait(1.2)
+            guard let find = root.find else { return check(false, "창이 안 열림") }
+            check(find.openBook == 8, "본문 없는 고르기")
+            if scene == "missing-find-word" {
+                await typed(find, "룻 1:16")
+                check(find.items == [.chapter(ChapterRef(8, 1), fromTop: false)], "본문 없는 자리")
+                await typed(find, DemoText.word, keyboard: false)
+                check(find.items == [.message("본문 파일이 있어야 낱말을 찾을 수 있어요", [])], "본문 없는 낱말")
+            }
+        default:
+            check(false, "모르는 장면 \(scene)")
+        }
+        await wait(0.6)
     }
 
     // MARK: 통독과 장 끝

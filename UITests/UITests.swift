@@ -164,16 +164,84 @@ final class UITests: XCTestCase {
         XCTAssertEqual(row.value as? String, "먼저 온 사람", "한 줄 글이 다름")
     }
 
+    private func openFind(_ app: XCUIApplication) -> XCUIElement {
+        XCTAssertTrue(verses(app, "1절 ").waitForExistence(timeout: 90), "본문이 안 뜸")
+        sleep(3)
+        app.buttons["찾기"].tap()
+        let field = app.textFields["찾기"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "창이 안 뜸")
+        sleep(1)
+        return field
+    }
+
+    private func point(_ app: XCUIApplication, _ y: CGFloat) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
+    }
+
+    /// 목록이 맨 위면 끌어 내리면 닫히고, 가운데면 스크롤만
     func testDragSheetDown() {
         let app = launch(["-demo", "idle"])
-        XCTAssertTrue(verses(app, "1절 ").waitForExistence(timeout: 90), "본문이 안 뜸")
-        app.buttons["찾기"].tap()
-        let close = app.buttons["닫기"]
-        XCTAssertTrue(close.waitForExistence(timeout: 10), "창이 안 뜸")
+        let field = openFind(app)
+        app.swipeUp()
         sleep(1)
-        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-        from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
-        XCTAssertTrue(close.waitForNonExistence(timeout: 10), "끌어 내려도 창이 안 닫힘")
+        point(app, 0.5).press(forDuration: 0.05, thenDragTo: point(app, 0.62), withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(1)
+        XCTAssertTrue(field.exists, "목록 가운데서 끌었는데 창이 닫힘")
+        let genesis = verses(app, "창세기,"), listTop = genesisTop(app)
+        for _ in 0..<8 where !(genesis.exists && genesis.frame.minY >= listTop) { app.swipeDown() }
+        sleep(1)
+        XCTAssertTrue(field.exists, "맨 위로 올리다 창이 닫힘")
+        point(app, 0.35).press(forDuration: 0.05, thenDragTo: point(app, 0.97), withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(field.waitForNonExistence(timeout: 10), "맨 위에서 끌어 내려도 창이 안 닫힘")
+    }
+
+    /// 목록의 맨 위(화면 y). 구약 칸 아래 128pt 자리.
+    private func genesisTop(_ app: XCUIApplication) -> CGFloat { app.buttons["구약"].frame.maxY + 13 }
+
+    func testPickBookAndChapter() {
+        let app = launch(["-demo", "idle"])
+        _ = openFind(app)
+        let samuel = verses(app, "사무엘상,")
+        XCTAssertTrue(samuel.waitForExistence(timeout: 10), "사무엘상 줄이 없음")
+        samuel.tap()
+        let three = app.buttons["3장"]
+        XCTAssertTrue(three.waitForExistence(timeout: 10), "안 펼쳐짐")
+        sleep(1)
+        shot("ui-pick")
+        three.tap()
+        XCTAssertTrue(chapter(app, "사무엘상 3장").waitForExistence(timeout: 10), "3장이 안 열림")
+    }
+
+    func testLongPressChip() {
+        let app = launch(["-demo", "idle"])
+        _ = openFind(app)
+        let chip = app.buttons["2장"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 10), "장 칸이 없음")
+        chip.press(forDuration: 1.2)
+        let only = app.buttons["2장만 읽음으로"]
+        XCTAssertTrue(only.waitForExistence(timeout: 10), "메뉴가 안 뜸")
+        XCTAssertTrue(app.buttons["2장까지 모두 읽음으로"].exists, "까지 읽음이 없음")
+        sleep(1)
+        shot("ui-hold")
+        only.tap()
+        let read = app.buttons["2장, 읽음"]
+        XCTAssertTrue(read.waitForExistence(timeout: 10), "읽음으로 안 바뀜")
+        shot("ui-hold-read")
+        app.buttons["되돌리기"].tap()
+        XCTAssertTrue(chip.waitForExistence(timeout: 10), "되돌리기가 안 됨")
+    }
+
+    func testSearchWord() {
+        let app = launch(["-demo", "idle"])
+        let field = openFind(app)
+        field.tap()
+        field.typeText("등불")
+        let row = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "창세기 12:4.")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "결과가 안 나옴")
+        shot("ui-search")
+        row.tap()
+        XCTAssertTrue(chapter(app, "창세기 12장").waitForExistence(timeout: 10), "결과가 안 열림")
     }
 
     /// 인자 없이 보통으로 켜면 지어낸 글이 없고, 본문 파일을 고르라는 화면이 보인다

@@ -128,3 +128,32 @@
 5 shot  open-early     -                       open-early
 5 video home-tab-video -                       home-tab    -delay 3
 5 video home-one-video -                       home-one-video -delay 3
+6 shot  find           06-고르기                 find
+6 shot  find-dark      -                      find-dark     -theme dark
+6 shot  find-long      06-고르기-긴권              find-long
+6 shot  find-big       08-큰글자-긴권이름            find-big      -scale 1.35
+6 shot  find-jump      -                      find-jump
+6 shot  find-collapse  -                      find-collapse
+6 shot  find-toggle    -                      find-toggle
+6 shot  find-cho       06-고르기-첫소리             find-cho
+6 shot  find-cho-open  -                      find-cho-open
+6 shot  find-word      07-찾기-낱말               find-word
+6 shot  find-word-dark -                      find-word-dark -theme dark
+6 shot  find-ref       07-찾기-절바로가기            find-ref
+6 shot  find-chapter   -                      find-chapter
+6 shot  find-missing   -                      find-missing
+6 shot  find-none      07-찾기-없음               find-none
+6 shot  find-mixed     -                      find-mixed
+6 shot  find-many      -                      find-many
+6 shot  find-result    -                      find-result
+6 shot  find-top       -                      find-top
+6 shot  find-same      -                      find-same
+6 shot  find-plan-row  -                      find-plan-row
+6 shot  find-hold      -                      find-hold
+6 shot  find-hold-undo -                      find-hold-undo
+6 shot  find-119       -                      find-119
+6 shot  missing-find   -                      missing-find
+6 shot  missing-find-word -                      missing-find-word
+6 video find-sheet-video -                      find-sheet-video -delay 3
+6 video find-pick-video -                      find-pick-video -delay 3
+6 video find-119-video -                      find-119-video -delay 3
