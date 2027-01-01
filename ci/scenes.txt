@@ -185,7 +185,7 @@
 8 shot  first-single        -                  first-single
 8 shot  first-start         -                  first-start
 8 shot  first-start-one     -                  first-start-one
-8 shot  first-big           06-큰글자-처음           first          -scale 1.35
+8 shot  first-big           06-큰글자-처음           first-picked   -scale 1.35
 8 shot  first-dark          -                  first-picked   -theme dark
 8 video first-video         -                  first-video    -delay 3
 8 shot  settings-menu       03-설정              settings-menu
