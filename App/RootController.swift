@@ -318,6 +318,7 @@ final class RootController: UIViewController {
         guard let content = position else { return }
         position = nil
         content.isUserInteractionEnabled = false
+        plan.redraw()
         plan.willShow(.slide)
         let width = view.bounds.width
         let incoming: [UIView] = [plan.view, bar]

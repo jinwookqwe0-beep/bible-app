@@ -191,6 +191,13 @@ final class PlanController: UIViewController {
         work?.cancel()
     }
 
+    /// 덮인 동안 바꾼 기록을 움직임 없이 그린다. 읽은 곳을 고른 뒤에는 새 모양으로 들어온다.
+    func redraw() {
+        guard drawn != nil else { return }
+        rebuild(layout())
+        scrollToToday()
+    }
+
     private func apply(_ next: PlanLayout, animated: Bool) {
         guard let old = drawn, next.sameShape(as: old) else { return rebuild(next) }
         if animated && Theme.reduceMotion {

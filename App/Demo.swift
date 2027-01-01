@@ -1817,6 +1817,7 @@ extension Demo {
         case "first-start", "first-video":
             await chip(view, 11)
             press(view.button)
+            check(root.plan.countText == "11장 읽음", "옛 상태로 들어옴 \(root.plan.countText)")
             await wait(1.5)
             check(root.position == nil && root.currentTab == .plan, "통독으로 안 감")
             check(readChapters == 11 && model.lastPlace == ChapterRef(1, 12) && model.startedAt != nil, "저장 \(readChapters) \(model.lastPlace.key)")
