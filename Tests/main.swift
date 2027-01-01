@@ -989,6 +989,55 @@ do {
     check(throwsError { try fail.close("", to: s) } && live() == 2, "지움 실패도 던짐")
 }
 
+// MARK: 설정과 처음 화면의 셈
+do {
+    func c(_ b: Int, _ n: Int) -> ChapterRef { ChapterRef(b, n) }
+    func records(_ chapters: [ChapterRef]) -> Records {
+        var r = Records()
+        for chapter in chapters { r.reads[chapter.key] = Flag(at: 1, off: false) }
+        return r
+    }
+    let none = records([c(1, 3)]).position
+    check(none == Position(last: nil, read: 0) && none.text == "아직 없음" && none.book == 1 && none.ratio == 0, "이어 읽은 자리가 없음")
+    // 중간이 비면 그 앞까지. 알약은 그 권에서 읽은 장 수(빈 곳 뒤도 센다)
+    let gap = records((1...11).map { c(1, $0) } + [c(1, 20)]).position
+    check(gap.last == c(1, 11) && gap.text == "창세기 11장까지" && gap.read == 12 && gap.ratio == 12.0 / 50, "빈 곳 앞까지")
+    let psalms = records(Array(Canon.chapters.prefix(through: Canon.indexOfChapter[c(19, 62)]!))).position
+    check(psalms.text == "시편 62편까지", "편")
+    check(records(Canon.chapters).position.text == "모두 읽음" && records(Canon.chapters).position.ratio == 1, "모두 읽음")
+
+    let spans = [(1178, 1, "약 3년 3개월"), (1178, 2, "약 1년 7개월"), (1178, 3, "약 1년 1개월"), (1178, 4, "약 10개월"),
+                 (1189, 1, "약 3년 3개월"), (1, 10, "약 1개월"), (365, 1, "약 1년")]
+    for (left, per, want) in spans {
+        check(Position.span(left: left, perDay: per) == "남은 \(PlanLayout.number(left))장을 \(want)에 읽어요", "기간 \(left) \(per): \(Position.span(left: left, perDay: per))")
+    }
+    check(Position.span(left: 0, perDay: 3) == "모두 읽었어요", "남은 장이 없음")
+
+    check(Position.startButton(through: c(1, 11), fix: false) == "창세기 12장부터 시작", "처음 단추")
+    check(Position.startButton(through: c(1, 11), fix: true) == "창세기 12장부터 읽기", "고치기 단추")
+    check(Position.startButton(through: nil, fix: false) == "창세기 1장부터 시작" && Position.startButton(through: c(1, 50), fix: true) == "출애굽기 1장부터 읽기", "처음과 권의 끝")
+    check(Position.startButton(through: c(66, 22), fix: false) == "모두 읽은 것으로 시작" && Position.startButton(through: c(66, 22), fix: true) == "모두 읽은 것으로 바꾸기", "마지막 장")
+
+    func day(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int = 0) -> Date {
+        cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
+    }
+    func text(_ at: Date, _ now: Date, short: Bool = false) -> String {
+        BackupTime.text(Int(at.timeIntervalSince1970) * 1000, now: now, calendar: cal, short: short)
+    }
+    let now = day(2027, 1, 1, 9)
+    check(text(day(2027, 1, 1, 7, 10), now) == "오늘 오전 7:10", "오늘")
+    check(text(day(2027, 1, 1, 0, 0), now) == "오늘 오전 12:00", "자정")
+    check(text(day(2027, 1, 1, 12, 5), day(2027, 1, 1, 13)) == "오늘 오후 12:05", "정오")
+    check(text(day(2026, 12, 31, 23, 59), day(2027, 1, 1, 0, 1)) == "어제 오후 11:59", "자정과 해를 넘긴 어제")
+    check(text(day(2026, 12, 31, 22, 40), now, short: true) == "어제 오후" && text(day(2027, 1, 1, 7), now, short: true) == "오늘 오전", "짧게")
+    check(text(day(2026, 12, 28, 9), now) == "2026년 12월 28일" && text(day(2026, 12, 28, 9), day(2026, 12, 31, 9)) == "12월 28일", "올해와 지난해")
+
+    let two = 14 * 86_400_000
+    check(!BackupTime.due(lastExport: 1000, started: 0, now: 999 + two) && BackupTime.due(lastExport: 1000, started: 0, now: 1000 + two), "2주(백업)")
+    check(!BackupTime.due(lastExport: nil, started: 1000, now: 999 + two) && BackupTime.due(lastExport: nil, started: 1000, now: 1000 + two), "2주(처음부터)")
+    check(!BackupTime.due(lastExport: nil, started: nil, now: two * 9), "시작 표시가 없으면 점도 없음")
+}
+
 // MARK: 시간 재기
 if CommandLine.arguments.contains("--perf") {
     func ms(_ name: String, _ body: () -> Void) {
