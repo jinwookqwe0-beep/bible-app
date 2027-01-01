@@ -70,7 +70,10 @@ final class RootController: UIViewController {
         plan.onBook = { [weak self] in self?.openSearch(book: $0) }
         plan.onSettings = { [weak self] in self?.openSettings() }
         NotificationCenter.default.addObserver(self, selector: #selector(dropStaleUndo), name: .modelChanged, object: model)
-        model.onReopen = { [weak self] in self?.tellStoreProblem() }
+        model.onReopen = { [weak self] in
+            self?.note.isHidden = true      // "열지 못해" 안내는 치우고, 새로 알릴 것이 있으면 다시 띄운다
+            self?.tellStoreProblem()
+        }
         // 기록이 하나도 없는 첫 실행에만. 그 밖에는 지난 때를 적어 두어 나중에도 안 나온다.
         if model.startedAt == nil {
             if model.store?.status == .firstRun {

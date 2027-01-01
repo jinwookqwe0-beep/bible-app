@@ -171,6 +171,7 @@ final class Demo {
             return check(model.store?.readCount == 11, "살린 기록이 다름")
         }
         check(model.store == nil, "새 판 파일이 열림")
+        if scene == "closed-count" { await wait(9) }     // 안내가 걷힌 뒤의 통독 머리
         if scene == "closed-memo" {
             root.select(.memo)
             await wait(1)

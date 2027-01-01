@@ -164,6 +164,7 @@
 6 video find-119-video -                      find-119-video -delay 3
 7 shot  closed-plan        -                    closed-plan
 7 shot  closed-memo        -                    closed-memo
+7 shot  closed-count       -                    closed-count
 7 shot  closed-again       -                    closed-again
 7 shot  copy-restored      -                    copy-restored
 7 shot  memos              05-메모모아보기            memos

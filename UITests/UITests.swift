@@ -503,8 +503,10 @@ final class UITests: XCTestCase {
             sleep(1)
             home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
         }
-        XCUIDevice.shared.press(.home)
-        sleep(4)
+        XCUIDevice.shared.press(.home)          // 첫 쪽으로 돌아가므로 아이콘이 있는 쪽까지 다시 넘긴다
+        sleep(2)
+        for _ in 0..<4 where !(icon.exists && icon.isHittable) { home.swipeLeft(); sleep(1) }
+        sleep(2)
         shot("ui-home-icon-dark")
         write(missing, "home-menu")
         XCUIDevice.shared.appearance = .light
