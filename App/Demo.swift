@@ -178,6 +178,7 @@ final class Demo {
         case "one-flow": await genesisEnd(); press(end: reader.end.readButton); await wait(2)
             check(root.currentTab == .plan, "통독 화면으로 안 넘어감")
         case "turn": await turns()
+        case "turn-short": await turns(short: true)
         case "bar-video": await barMoves()
         case "settings": await openSettings()
         case "settings-keep": await settingsKeep()
@@ -749,7 +750,9 @@ final class Demo {
               && reader.head.title == Canon.title(ChapterRef(book, chapter)), name)
     }
 
-    private func turns() async {
+    /// 녹화는 앞의 넘기기 셋만(short). 긴 것은 녹화 뒷부분이 안 풀려 사진 장면으로 검사한다
+    private func turns(short: Bool = false) async {
+        defer { notes.append(String(format: "넘길 때 장 바꾸기 화면 스레드 %.1fms", reader.turnMain)) }
         await swipe(-120)
         at(8, 1, "짧게 밀었는데 넘어감")
         await swipe(-260, velocity: -600)
@@ -757,6 +760,7 @@ final class Demo {
         check(reader.scroll.contentOffset.y == 0 && !root.barHidden, "새 장이 맨 위·막대 있음이 아님")
         await swipe(260, velocity: 600)
         at(8, 1, "앞 장으로 안 감")
+        if short { return }
         await press(verse: 3)
         await swipe(-100)
         check(reader.selection.sorted == [3], "제자리인데 고른 절이 풀림")
@@ -775,7 +779,6 @@ final class Demo {
         await wait(0.6)
         await swipe(300, velocity: 800)
         at(1, 1, "창세기 1장 앞으로 넘어감")
-        notes.append(String(format: "넘길 때 장 바꾸기 화면 스레드 %.1fms", reader.turnMain))
     }
 
     /// "칠했어요" 띠는 6초 뒤 스스로 내려가고 막대가 돌아온다

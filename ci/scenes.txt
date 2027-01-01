@@ -36,7 +36,8 @@
 2 video memo-video     -                       memo        -delay 6
 # 칠하는 순간에 본문이 깜빡이지 않는지 녹화로 본다
 2 video paint-video    -                       painted     -delay 6
-2 video turn-video     -                       turn        -delay 6
+2 video turn-video     -                       turn-short  -delay 6
+2 shot  turn           -                       turn
 2 video read-video     -                       plan-flow   -delay 6
 2 video one-video      -                       one-flow    -delay 6
 2 video bar-video      -                       bar-video   -delay 6
