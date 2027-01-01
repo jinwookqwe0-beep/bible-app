@@ -218,7 +218,7 @@ final class Demo {
         case "interrupt": await interrupt()
         case "sheet": await searchSheet()
         case "sheet-push": await settingsSheet()
-        case "toast": await toastLeaves(); ToastView.show("메모를 지웠어요", in: root.view, stays: true, undo: {})
+        case "toast": await toastLeaves(); ToastView.show("메모를 지웠어요", in: root.view, stays: true, undo: { true })
         case "toast-plain": ToastView.show("복사했어요", in: root.view, stays: true)
         case "missing", "invalid": await noText()
         case "install-bad": await installBad()
