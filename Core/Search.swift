@@ -116,7 +116,8 @@ extension Query {
         if name.contains(where: { "ㄱ"..."ㅎ" ~= $0 }), name.allSatisfy({ ("ㄱ"..."ㅎ" ~= $0) || $0.isNumber }) {
             let all = Canon.books.map { b in (number: b.number, initials: Query.spellings(b).map(Query.initialsOf)) }
             let first = all.filter { $0.initials.contains { $0.hasPrefix(name) } }.map(\.number)
-            result.books = first + all.filter { !first.contains($0.number) && $0.initials.contains { $0.contains(name) } }.map(\.number)
+            // 가운데가 맞는 권은 첫 글자부터 맞는 권이 하나도 없을 때만
+            result.books = first.isEmpty ? all.filter { $0.initials.contains { $0.contains(name) } }.map(\.number) : first
             return result
         }
         let typed = q.filter { !$0.isWhitespace }     // 치는 중인 "요한일"도 잡는다

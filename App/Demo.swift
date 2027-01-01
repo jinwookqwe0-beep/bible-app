@@ -852,7 +852,7 @@ final class Demo {
         root.openSearch()
         await wait(1.2)
         guard let find = root.find else { check(false, "창이 안 열림"); return nil }
-        notes.append(String(format: "고르기 창 만들기 %.1fms", root.findSeconds * 1000))
+        notes.append(String(format: "고르기 창 만들기 %.1fms (%@ms)", root.findSeconds * 1000, find.buildNote))
         return find
     }
 
@@ -975,6 +975,38 @@ final class Demo {
             tap(find, chip: 4)      // 두 번 눌러도 한 번만
             await wait(1.2)
             check(closed() && model.lastPlace == ChapterRef(9, 3), "3장이 안 열림 \(model.lastPlace.key)")
+        case "find-early":
+            // 창이 다 올라오기 전(0.2초)에 누름: 새로 만든 줄의 속이 왼쪽 위에서 날아오면 안 된다
+            root.openSearch()
+            await wait(0.2)
+            guard let find = root.find else { return check(false, "창이 안 뜸") }
+            tap(find, row: 9)
+            await wait(0.05)
+            let strayed = find.rows.filter { row in
+                row.subviews.contains { ($0.layer.presentation()?.frame.minX ?? $0.frame.minX) < 20 }
+            }
+            check(strayed.isEmpty, "속이 날아오는 줄 \(strayed.map(\.book))")
+            await wait(1)
+        case "find-mid":
+            // 펼치는 중(0.1초 뒤)에 움직이고 있는 다른 권 줄을 누름. 손 떼는 판정은 release를 지난다.
+            guard let find = await openFind() else { return }
+            tap(find, row: 9)
+            await wait(0.1)
+            let row = find.rows[7]
+            guard let content = row.superview, let shownRow = row.layer.presentation(), let shownList = find.list.layer.presentation()
+            else { return check(false, "움직이는 중이 아님") }
+            let point = CGPoint(x: shownRow.frame.midX, y: shownRow.frame.midY + find.list.bounds.minY - shownList.bounds.minY)
+            check(find.window?.hitTest(content.convert(point, to: nil), with: nil) === row, "보이는 자리의 줄을 못 찾음")
+            let before = rowY(find, 8)
+            row.release(from: .zero, to: .zero)
+            var worst: CGFloat = 0
+            for _ in 0..<40 {
+                await wait(0.012)
+                worst = max(worst, abs(rowY(find, 8) - before))
+            }
+            notes.append(String(format: "펼치는 중에 누른 줄 흔들림 최대 %.2fpt", worst))
+            check(find.openBook == 8 && worst <= 1, "둘째 권 \(find.openBook ?? 0), 흔들림 \(worst)pt")
+            await wait(0.6)
         case "find-sheet-video":
             await wait(1)
             guard let find = await openFind() else { return }

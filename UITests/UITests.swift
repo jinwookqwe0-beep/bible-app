@@ -174,6 +174,19 @@ final class UITests: XCTestCase {
         return field
     }
 
+    /// 자리를 치면 자판 단추를 바꾸려고 자판을 다시 부른다. 그때 숫자 판이 글자 판으로 돌아가면 안 된다.
+    func testNumberKeysStay() {
+        let app = launch(["-demo", "idle"])
+        let field = openFind(app)
+        field.typeText("룻 ")
+        let more = app.keyboards.keys["more"].exists ? app.keyboards.keys["more"] : app.keyboards.keys["numbers"]
+        more.tap()
+        app.keyboards.keys["1"].tap()
+        sleep(1)
+        shot("ui-number-keys")
+        XCTAssertTrue(app.keyboards.keys["2"].exists, "숫자 판이 글자 판으로 돌아감")
+    }
+
     private func point(_ app: XCUIApplication, _ y: CGFloat) -> XCUICoordinate {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
     }

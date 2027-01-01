@@ -56,6 +56,7 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
     // 시연이 결과 파일에 적는 시간(초)
     private(set) var gridSeconds: (first: Double, total: Double) = (0, 0)
     private(set) var openSeconds = 0.0
+    private(set) var buildNote = ""
     private(set) var searchSeconds = 0.0
 
     init(model: AppModel, menu: ChipMenu, book: Int? = nil) {
@@ -68,8 +69,12 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         recentLabel = TextStyle.small.label("최근", color: Theme.sub)
         super.init(frame: .zero)
         backgroundColor = Theme.bg
+        var marks = [CFAbsoluteTimeGetCurrent()]
         makeHead()
+        marks.append(CFAbsoluteTimeGetCurrent())
         makeLists()
+        marks.append(CFAbsoluteTimeGetCurrent())
+        buildNote = String(format: "머리 %.0f, 목록 %.0f", (marks[1] - marks[0]) * 1000, (marks[2] - marks[1]) * 1000)
         NotificationCenter.default.addObserver(self, selector: #selector(changed), name: .modelChanged, object: model)
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: FindView, _: UITraitCollection) in
             self.colors()
@@ -144,7 +149,7 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         insertSubview(area, at: 0)
 
         for book in 1...66 {
-            let row = BookRow(book: book, read: readCount(book))
+            let row = BookRow(book: book, read: readCount(book), later: true)
             row.addAction(UIAction { [weak self] _ in self?.toggle(book) }, for: .touchUpInside)
             content.addSubview(row)
             rows.append(row)
@@ -218,7 +223,9 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         fade.isHidden = !table.isHidden
         if !built && w > 0 && area.bounds.height > 74 {
             built = true
+            let start = CFAbsoluteTimeGetCurrent()
             openAtStart()
+            buildNote += String(format: ", 놓기 %.0f", (CFAbsoluteTimeGetCurrent() - start) * 1000)
         }
     }
 
@@ -241,7 +248,20 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         content.frame.size.height = CGFloat(pick.height(open: openBook))
         list.contentSize = content.frame.size
         list.contentOffset.y = CGFloat(offset)
+        let seen = CGRect(x: 0, y: CGFloat(offset), width: bounds.width, height: area.bounds.height)
+        buildRows { $0.frame.intersects(seen) }
         settle()
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.sheet.duration) { [weak self] in self?.buildRows() }
+    }
+
+    // 만들자마자 놓는다. 펼치는 움직임 안에서 처음 놓이면 속이 왼쪽 위에서 날아온다.
+    private func buildRows(_ wanted: (BookRow) -> Bool = { _ in true }) {
+        UIView.performWithoutAnimation {
+            for row in rows where wanted(row) {
+                row.build()
+                row.layoutIfNeeded()
+            }
+        }
     }
 
     /// 지금 펼친 권대로 줄과 칸을 놓는다
@@ -304,6 +324,7 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
     }
 
     private func move(to next: Int?, offset: Double) {
+        buildRows()
         let old = openBook
         let leaving = old == next ? nil : old.flatMap { grids.removeValue(forKey: $0) }
         var entering: ChipGrid?
@@ -355,6 +376,7 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
     }
 
     private func jump() {
+        buildRows()
         let offset = pick.jump(new: segments.selectedIndex == 1, open: openBook, viewport: viewport)
         generation += 1
         let mine = generation
@@ -386,7 +408,9 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-        guard scrollView === list, moving != 0 else { return }
+        guard scrollView === list else { return }
+        buildRows()
+        guard moving != 0 else { return }
         moving = 0
         settle()
     }
@@ -694,39 +718,53 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
 /// 권 줄(시안 book_row): 알약, 이름, 장 수, 펼침 표시
 final class BookRow: UIControl {
     let book: Int
-    private let capsule: CapsuleView
-    private let name = UILabel(), count: UILabel
+    // 속은 build()에서 만든다. 고르기 목록은 보이는 줄만 먼저 만들고 나머지는 창이 올라온 뒤에.
+    private var capsule: CapsuleView!, count: UILabel!
+    private let name = UILabel()
     private let chevron = UIImageView()
     private let line = UIView()
+    private var built: Bool { capsule != nil }
+    private var read: Int
+    private static let down = Icon.down.image(size: 14, color: .black, width: 2.8).withRenderingMode(.alwaysTemplate)
+    private static let right = Icon.right.image(size: 14, color: .black, width: 2.8).withRenderingMode(.alwaysTemplate)
     private(set) var isOpen = false
     var isLast = false { didSet { setNeedsLayout() } }
 
-    init(book number: Int, read: Int) {
+    init(book number: Int, read: Int, later: Bool = false) {
         book = number
-        let info = Canon.books[number - 1]
-        capsule = CapsuleView(tone: Canon.group(of: number).tone, fraction: CGFloat(read) / CGFloat(info.chapters))
-        count = TextStyle.text.label("\(info.chapters)\(info.unit)", color: Theme.sub, zoom: Theme.scale)
+        self.read = read
         super.init(frame: .zero)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        set(read: read, animated: false)
+        style()
+        if !later { build() }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func build() {
+        guard !built else { return }
+        let info = Canon.books[book - 1]
+        let capsule = CapsuleView(tone: Canon.group(of: book).tone, fraction: CGFloat(read) / CGFloat(info.chapters))
+        let count = TextStyle.text.label("\(info.chapters)\(info.unit)", color: Theme.sub, zoom: Theme.scale)
+        self.capsule = capsule
+        self.count = count
         name.text = info.name
         name.textColor = Theme.ink
-        chevron.image = (info.chapters > 1 ? Icon.down : Icon.right)
-            .image(size: 14, color: .black, width: 2.8).withRenderingMode(.alwaysTemplate)
+        chevron.image = info.chapters > 1 ? Self.down : Self.right
         chevron.tintColor = Theme.sub
         line.backgroundColor = Theme.line
         [capsule, name, count, chevron, line].forEach {
             $0.isUserInteractionEnabled = false
             addSubview($0)
         }
-        isAccessibilityElement = true
-        accessibilityTraits = .button
-        set(read: read, animated: false)
-        style()
+        setNeedsLayout()
     }
-    required init?(coder: NSCoder) { fatalError() }
 
     func set(read: Int, animated: Bool) {
         let info = Canon.books[book - 1]
-        capsule.setFraction(CGFloat(read) / CGFloat(info.chapters), animated: animated)
+        self.read = read
+        capsule?.setFraction(CGFloat(read) / CGFloat(info.chapters), animated: animated)
         let state = read == info.chapters ? ", 다 읽음" : read > 0 ? " 가운데 \(read)\(info.unit) 읽음" : ""
         accessibilityLabel = "\(info.name), \(info.chapters)\(info.unit)\(state)"
     }
@@ -752,8 +790,30 @@ final class BookRow: UIControl {
 
     override var isHighlighted: Bool { didSet { alpha = isHighlighted ? 0.6 : 1 } }
 
+    // 움직이는 중에 시작한 누름. UIControl은 옮겨 간 배치 자리로 안팎을 보므로 창 좌표로 직접 본다.
+    fileprivate var startedMoving = false
+    private var pressed: CGPoint?
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        pressed = startedMoving ? touches.first?.location(in: nil) : nil
+        super.touchesBegan(touches, with: event)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let start = pressed, let end = touches.first?.location(in: nil) else { return super.touchesEnded(touches, with: event) }
+        pressed = nil
+        super.touchesCancelled(touches, with: event)        // UIControl의 판정은 버린다
+        release(from: start, to: end)
+    }
+
+    /// 10pt 안에서 떼면 누른 것. 스크롤이 되면 touchesCancelled라 여기 오지 않는다.
+    func release(from start: CGPoint, to end: CGPoint) {
+        if hypot(end.x - start.x, end.y - start.y) <= 10 { sendActions(for: .touchUpInside) }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
+        guard built else { return }
         let y = bounds.midY, w = bounds.width
         capsule.frame = CGRect(x: 22, y: y - 14, width: 11, height: 28)
         name.sizeToFit()
@@ -854,14 +914,20 @@ final class StickyBook: UIView {
 /// 줄과 칸을 담는 판. 움직이는 중에는 화면에 보이는 자리로 누른 것을 가린다.
 final class BookContent: UIView {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        if let list = superview as? UIScrollView, let shown = list.layer.presentation(),
-           subviews.contains(where: { $0.layer.animationKeys()?.isEmpty == false }) {
+        let list = superview as? UIScrollView
+        let moving = list?.layer.animationKeys()?.isEmpty == false
+            || subviews.contains { $0.layer.animationKeys()?.isEmpty == false }
+        if moving, let list, let shown = list.layer.presentation() {
             let y = point.y - list.bounds.minY + shown.bounds.minY
             for case let row as BookRow in subviews where row.layer.presentation()?.frame.contains(CGPoint(x: point.x, y: y)) == true {
+                row.startedMoving = true
                 return row
             }
         }
-        return super.hitTest(point, with: event)
+        let hit = super.hitTest(point, with: event)
+        if moving, hit is BookRow { return self }       // 옮겨 간 배치 자리의 줄은 잡지 않는다
+        (hit as? BookRow)?.startedMoving = false
+        return hit
     }
 }
 

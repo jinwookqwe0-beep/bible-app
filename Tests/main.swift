@@ -415,6 +415,8 @@ do {
 // MARK: 검토에서 나온 것
 do {
     check(text.search("ㅇㅎㅇㅅ").books.contains(62) && text.search("요한일").books == [62], "요한일서 첫소리와 치는 중")
+    check(text.search("ㅇㅎ").books == [6, 43, 62, 63, 64, 66], "첫 글자부터 맞는 권이 있으면 그것만")
+    check(text.search("ㅈㅅ").books == [46, 52, 54, 60], "첫 글자부터 맞는 권이 없으면 가운데")
     check(text.search("ㅇㅎㅇㅅ 2").place == .chapter(ChapterRef(62, 2)) || text.search("ㅇㅎㅇㅅ 2").place == .chapter(ChapterRef(63, 1)), "요한일서 첫소리 자리")
 
     // 되살리기 뒤에 쓴 기록은 되돌리기가 지우지 않는다

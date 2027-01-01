@@ -145,6 +145,8 @@
 6 shot  find-missing   -                      find-missing
 6 shot  find-none      07-찾기-없음               find-none
 6 shot  find-mixed     -                      find-mixed
+6 shot  find-mid       -                      find-mid
+6 shot  find-early     -                      find-early
 6 shot  find-many      -                      find-many
 6 shot  find-result    -                      find-result
 6 shot  find-top       -                      find-top

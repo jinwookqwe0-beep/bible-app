@@ -33,7 +33,7 @@ final class ChapterTile: UIControl {
         layer.borderColor = Theme.ink.resolvedColor(with: traitCollection).cgColor
         label.font = (isHere ? TextStyle.tileOn : TextStyle.tile).font(Theme.scale)
         label.textColor = Theme.ink
-        check.image = Icon.check.image(size: 13, color: Theme.toneInk(tone).resolvedColor(with: traitCollection), width: 3.4)
+        check.image = isRead ? Icon.check.image(size: 13, color: Theme.toneInk(tone).resolvedColor(with: traitCollection), width: 3.4) : nil
         accessibilityLabel = "\(number)\(unit)" + (isRead ? ", 읽음" : "")
         accessibilityTraits = isHere ? [.button, .selected] : .button
         setNeedsLayout()
