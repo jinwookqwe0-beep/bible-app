@@ -365,15 +365,25 @@ final class UITests: XCTestCase {
     /// 진짜 고르기 창을 취소하면 "마지막 백업"은 그대로다
     func testExportCancelKeepsLastBackup() {
         let app = openExportPicker("ui-export-cancel")
-        // 취소 단추의 이름은 iOS 판마다 다르다(X 단추면 "Close/닫기"). 위 막대는 고르기 창에만 있다.
+        let save = button(app, ["Save", "저장"])
+        let shown = save.waitForExistence(timeout: 30)
+        shot("ui-export-picker")        // 안 떴을 때의 화면도 남는다
+        XCTAssertTrue(shown, "고르기 창이 안 뜸")
+        // 이 창에는 취소 단추가 없을 수 있다(iOS 26: 뒤로, 더 보기, 저장). 있으면 누르고, 없으면 아래로 끌어 닫는다.
         let cancel = app.navigationBars.buttons
             .matching(NSPredicate(format: "label IN %@", ["Cancel", "취소", "Close", "닫기"])).firstMatch
-        let shown = cancel.waitForExistence(timeout: 30)
-        shot("ui-export-picker")        // 안 떴을 때의 화면도 남는다
-        XCTAssertTrue(shown, "취소 단추가 없음. 위 막대: \(app.navigationBars.buttons.allElementsBoundByIndex.map(\.label)), "
-                      + "단추: \(app.buttons.allElementsBoundByIndex.prefix(30).map(\.label))")
-        cancel.tap()
+        if cancel.exists {
+            cancel.tap()
+        } else {
+            let top = app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
+            top.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        }
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: save)
+        let result = XCTWaiter.wait(for: [closed], timeout: 10)
+        shot("ui-export-cancelled")
+        XCTAssertEqual(result, .completed, "고르기 창이 안 닫힘")
         XCTAssertTrue(app.staticTexts["아직 백업이 없어요"].waitForExistence(timeout: 10), "취소했는데 백업한 것으로 남음")
+        XCTAssertFalse(app.staticTexts["마지막 백업"].exists, "취소했는데 백업한 때가 남음")
     }
 
     /// 진짜 저장도 한 번 해 본다. 시뮬레이터의 고르기 창에서 저장 단추를 못 누르면 건너뛴다(시연 backup-done이 대신한다).
@@ -401,7 +411,9 @@ final class UITests: XCTestCase {
                     let f = element.frame
                     place = " [\(element.label)] \(Int(f.width))x\(Int(f.height)) @\(Int(f.minX)),\(Int(f.minY))"
                 }
-                lines.append("\(screen): \(issue.compactDescription)\(place)")
+                // 글자 크기 말고는 무엇이 걸렸는지 알 수 있게 긴 설명도 남긴다
+                let why = issue.auditType == .dynamicType ? "" : " — \(issue.detailedDescription)"
+                lines.append("\(screen): \(issue.compactDescription)\(place)\(why)")
                 return true
             }
         } catch { lines.append("\(screen): 검사를 못 돌림 \(error)") }
@@ -474,8 +486,27 @@ final class UITests: XCTestCase {
         shot("ui-home-icon")
         XCTAssertTrue(icon.exists, "홈 화면에 아이콘이 없음")
         XCUIDevice.shared.appearance = .dark
+        // 홈 화면 아이콘의 어두운 모양은 화면 모드와 따로 고른다: 빈 곳 길게 → Edit → Customize → Dark.
+        // 이 판의 메뉴가 다르면 무엇이 보였는지만 남긴다(설치 파일의 어두운 아이콘은 빌드 작업이 따로 본다).
+        var missing: [String] = []
+        func tapIfThere(_ label: String) -> Bool {
+            let b = home.buttons[label].firstMatch
+            guard b.waitForExistence(timeout: 5) else {
+                missing.append("\(label) 없음. 보인 단추: \(home.buttons.allElementsBoundByIndex.prefix(40).map(\.label))")
+                return false
+            }
+            b.tap()
+            return true
+        }
+        home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65)).press(forDuration: 2)
+        if tapIfThere("Edit"), tapIfThere("Customize"), tapIfThere("Dark") {
+            sleep(1)
+            home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        }
+        XCUIDevice.shared.press(.home)
         sleep(4)
         shot("ui-home-icon-dark")
+        write(missing, "home-menu")
         XCUIDevice.shared.appearance = .light
     }
 

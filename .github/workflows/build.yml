@@ -109,6 +109,10 @@ jobs:
           unzip -l out/Bible.ipa > out/ipa-files.txt
           grep 'Payload/Bible.app/Assets.car' out/ipa-files.txt
           unzip -p out/Bible.ipa Payload/Bible.app/Info.plist | plutil -extract CFBundleIcons json -o - - | tee out/icons.json
+          # 어두운 아이콘도 들었는지 적어 둔다(판정은 보고서에서)
+          unzip -p out/Bible.ipa Payload/Bible.app/Assets.car > "$RUNNER_TEMP/assets.car"
+          xcrun assetutil --info "$RUNNER_TEMP/assets.car" > out/assets.json
+          grep -E '"(Name|Appearance|RenditionName)"' out/assets.json | grep -B2 -A2 -i 'appicon\|dark' | head -40 || true
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.simbuild.outcome == 'success' }}
