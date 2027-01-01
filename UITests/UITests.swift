@@ -342,19 +342,24 @@ final class UITests: XCTestCase {
         XCTAssertFalse(app.buttons["창세기 1장부터 시작"].waitForExistence(timeout: 3), "처음 화면이 다시 뜸")
     }
 
-    /// 설정 → 백업 → 파일로 내보내기까지 가서 시스템 고르기 창을 띄운다
-    private func openExportPicker(_ store: String) -> XCUIApplication {
-        let app = launch(["-demo", "backup-ui", "-store", store])
+    /// 설정 → 백업 화면까지. keep이면 앞서 켠 앱의 기록을 이어 쓴다.
+    private func openBackupPage(_ store: String, keep: Bool = false) -> XCUIApplication {
+        let app = launch(["-demo", "backup-ui", "-store", store] + (keep ? ["-keep", "1"] : []))
         XCTAssertTrue(app.buttons["설정"].waitForExistence(timeout: 90), "통독이 안 뜸")
         sleep(2)
         app.buttons["설정"].tap()
         let row = app.buttons["백업"]
         XCTAssertTrue(row.waitForExistence(timeout: 10), "설정이 안 뜸")
         row.tap()
-        let export = app.buttons["파일로 내보내기"]
-        XCTAssertTrue(export.waitForExistence(timeout: 10), "백업 화면이 안 뜸")
+        XCTAssertTrue(app.buttons["파일로 내보내기"].waitForExistence(timeout: 10), "백업 화면이 안 뜸")
         sleep(1)
-        export.tap()
+        return app
+    }
+
+    /// 백업 화면에서 파일로 내보내기를 눌러 시스템 고르기 창을 띄운다
+    private func openExportPicker(_ store: String) -> XCUIApplication {
+        let app = openBackupPage(store)
+        app.buttons["파일로 내보내기"].tap()
         return app
     }
 
@@ -362,12 +367,11 @@ final class UITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
     }
 
-    /// 진짜 고르기 창을 취소하면 "마지막 백업"은 그대로다
-    func testExportCancelKeepsLastBackup() {
-        let app = openExportPicker("ui-export-cancel")
+    /// 떠 있는 고르기 창을 취소해 닫는다
+    private func cancelPicker(_ app: XCUIApplication, _ before: String, _ after: String) {
         let save = button(app, ["Save", "저장"])
         let shown = save.waitForExistence(timeout: 30)
-        shot("ui-export-picker")        // 안 떴을 때의 화면도 남는다
+        shot(before)        // 안 떴을 때의 화면도 남는다
         XCTAssertTrue(shown, "고르기 창이 안 뜸")
         // 이 창에는 취소 단추가 없을 수 있다(iOS 26: 뒤로, 더 보기, 저장). 있으면 누르고, 없으면 아래로 끌어 닫는다.
         let cancel = app.navigationBars.buttons
@@ -380,10 +384,33 @@ final class UITests: XCTestCase {
         }
         let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: save)
         let result = XCTWaiter.wait(for: [closed], timeout: 10)
-        shot("ui-export-cancelled")
+        shot(after)
         XCTAssertEqual(result, .completed, "고르기 창이 안 닫힘")
+    }
+
+    /// 백업이 없을 때 진짜 고르기 창을 취소하면 없는 그대로다
+    func testExportCancelKeepsLastBackup() {
+        let app = openExportPicker("ui-export-cancel")
+        cancelPicker(app, "ui-export-picker", "ui-export-cancelled")
         XCTAssertTrue(app.staticTexts["아직 백업이 없어요"].waitForExistence(timeout: 10), "취소했는데 백업한 것으로 남음")
         XCTAssertFalse(app.staticTexts["마지막 백업"].exists, "취소했는데 백업한 때가 남음")
+    }
+
+    /// 이미 백업이 있을 때 취소하면 마지막 백업 때가 그대로다 (지우거나 새로 적으면 걸린다)
+    func testExportCancelKeepsEarlierBackup() {
+        // 시연 backup-page가 오전 7:10에 내보낸 기록을 만든다 (멈춘 시계는 9:41)
+        var app = launch(["-demo", "backup-page", "-store", "ui-export-keep"])
+        XCTAssertTrue(app.staticTexts["오늘 오전 7:10"].waitForExistence(timeout: 90), "백업 있는 상태가 안 만들어짐")
+        app.terminate()
+        app = openBackupPage("ui-export-keep", keep: true)
+        XCTAssertTrue(app.staticTexts["마지막 백업"].exists && app.staticTexts["오늘 오전 7:10"].exists, "취소 전 백업 때가 없음")
+        app.buttons["파일로 내보내기"].tap()
+        cancelPicker(app, "ui-export-keep-picker", "ui-export-keep-cancelled")
+        XCTAssertTrue(app.staticTexts["마지막 백업"].exists && app.staticTexts["오늘 오전 7:10"].exists, "취소 뒤 화면의 백업 때가 바뀜")
+        // 화면을 새로 안 그렸을 수 있어, 껐다 켜서 저장된 때를 다시 읽는다
+        app.terminate()
+        app = openBackupPage("ui-export-keep", keep: true)
+        XCTAssertTrue(app.staticTexts["마지막 백업"].exists && app.staticTexts["오늘 오전 7:10"].exists, "취소 뒤 저장된 백업 때가 바뀜")
     }
 
     /// 진짜 저장도 한 번 해 본다. 시뮬레이터의 고르기 창에서 저장 단추를 못 누르면 건너뛴다(시연 backup-done이 대신한다).
@@ -540,7 +567,7 @@ final class UITests: XCTestCase {
     }
 
     /// 1절로 메모를 쓰기 시작하고 "본문 보기"까지
-    private func writeInHalf(_ app: XCUIApplication, _ words: String) {
+    private func writeInHalf(_ app: XCUIApplication, _ words: String, photo: String) {
         verses(app, "1절 ").tap()
         let memo = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "메모로 빼기")).firstMatch
         XCTAssertTrue(memo.waitForExistence(timeout: 10), "절 메뉴가 안 뜸")
@@ -554,6 +581,7 @@ final class UITests: XCTestCase {
         XCTAssertTrue(app.buttons["넓게 쓰기"].waitForExistence(timeout: 10), "본문 보기로 안 내려감")
         XCTAssertTrue(app.textViews["메모"].exists, "쓰는 칸이 없음")
         sleep(1)
+        shot(photo)
     }
 
     /// 통독의 오늘 마지막 장에서 본문 보기 중에 "읽음": 메모를 저장해 닫고 통독으로 간다
@@ -565,7 +593,7 @@ final class UITests: XCTestCase {
         start.tap()
         XCTAssertTrue(chapter(app, "창세기 12장").waitForExistence(timeout: 10), "12장이 안 열림")
         sleep(1)
-        writeInHalf(app, "본문을 보며 남긴 말")
+        writeInHalf(app, "본문을 보며 남긴 말", photo: "ui-memo-half-read")
         let done = app.buttons["12장 읽음"]
         scrollAbove(app, until: done)
         done.tap()
@@ -585,7 +613,7 @@ final class UITests: XCTestCase {
         let app = launch(["-demo", "idle"])
         XCTAssertTrue(chapter(app, "룻기 1장").waitForExistence(timeout: 90), "본문이 안 뜸")
         sleep(3)
-        writeInHalf(app, "다음 장 전에 남긴 말")
+        writeInHalf(app, "다음 장 전에 남긴 말", photo: "ui-memo-half-next")
         let next = app.buttons["룻기 2장"]
         scrollAbove(app, until: next)
         next.tap()
