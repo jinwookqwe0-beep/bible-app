@@ -891,7 +891,7 @@ final class Demo {
         case "find", "find-dark":
             guard let find = await openFind() else { return }
             check(find.openBook == 8 && topBooks(find, 8), "여는 자리 \(find.openBook ?? 0) \(rowY(find, 6))")
-            check(find.recentButtons.map { $0.currentTitle ?? "" } == ["시편 23편", "요한복음 3장", "잠언 3장"], "최근")
+            check(find.recentButtons.map { $0.attributedTitle(for: .normal)?.string ?? "" } == ["시편 23편", "요한복음 3장", "잠언 3장"], "최근")
             check(find.grids[8]?.tile(1)?.isHere == true, "지금 장 테두리")
         case "find-long":
             guard let find = await openFind(through: ChapterRef(19, 61), at: ChapterRef(19, 62)) else { return }
