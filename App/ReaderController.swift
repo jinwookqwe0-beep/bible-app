@@ -456,7 +456,7 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
         let step = Turn.settle(offset: offset, velocity: velocity, width: view.bounds.width, hasPrevious: has(-1), hasNext: has(1))
         if step != 0 { return turn(step, velocity: velocity) }
         if Theme.reduceMotion {
-            fade { self.offset = 0; self.strip.frame.origin.x = 0 }
+            fade { self.offset = 0; UIView.performWithoutAnimation { self.strip.frame.origin.x = 0 } }
             return settled()
         }
         let side = offset < 0 ? 1 : -1
@@ -469,20 +469,22 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
         let width = view.bounds.width, old = current, from = info(chapter)
         guard let target = pages[step > 0 ? 2 : 0].chapter else { return }
         let change = {
-            self.pages = step > 0 ? [self.pages[1], self.pages[2], self.pages[0]] : [self.pages[2], self.pages[0], self.pages[1]]
-            let spare = self.pages[step > 0 ? 2 : 0]
-            spare.forget()
-            spare.isHidden = true
-            self.offset += CGFloat(step) * width
-            self.arrange()
-            self.strip.frame.origin.x = self.offset
+            UIView.performWithoutAnimation {            // 옅게 바꾸는 중에도 칸 자리는 밀려 보이지 않게
+                self.pages = step > 0 ? [self.pages[1], self.pages[2], self.pages[0]] : [self.pages[2], self.pages[0], self.pages[1]]
+                let spare = self.pages[step > 0 ? 2 : 0]
+                spare.forget()
+                spare.isHidden = true
+                self.offset += CGFloat(step) * width
+                self.arrange()
+                self.strip.frame.origin.x = self.offset
+            }
             self.arrived(target, from: old)
         }
         if Theme.reduceMotion {
             fade {
                 change()
                 self.offset = 0
-                self.strip.frame.origin.x = 0
+                UIView.performWithoutAnimation { self.strip.frame.origin.x = 0 }
             }
             return settled()
         }

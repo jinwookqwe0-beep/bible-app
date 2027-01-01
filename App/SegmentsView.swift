@@ -37,7 +37,11 @@ final class SegmentsView: UIControl {
         guard index != selectedIndex, buttons.indices.contains(index) else { return }
         selectedIndex = index
         style()
-        Motion.brisk.run { self.place() }
+        if Theme.reduceMotion {                             // 알약은 미끄러지지 않고 새 자리에서 옅게 나타난다
+            place()
+            thumb.alpha = 0
+            Motion.brisk.run(fromCurrent: false) { self.thumb.alpha = 1 }
+        } else { Motion.brisk.run { self.place() } }
         if notify { sendActions(for: .valueChanged) }
     }
 

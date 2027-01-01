@@ -2012,10 +2012,9 @@ extension Demo {
     private func phoneRecords() {
         do {
             let shared = try commonData()
-            try earlier(3600) {
-                try model.write { try $0.importBackup(shared) }
-                try model.write { try Self.mine($0) }
-            }
+            try earlier(100_000) { try model.write { try $0.importBackup(shared) } }
+            try earlier(90_000) { try model.write { try $0.setReads([ChapterRef(1, 10): true, ChapterRef(1, 11): true]) } }
+            try earlier(3600) { try model.write { try Self.mine($0) } }
         } catch { check(false, "기록을 못 만듦 \(error)") }
     }
 

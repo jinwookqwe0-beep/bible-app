@@ -178,7 +178,12 @@ final class RootController: UIViewController {
     /// 오늘 몫을 다 읽음: 통독 화면이 왼쪽에서 밀고 들어온다
     private func showPlanFromLeft() {
         guard currentTab == .bible else { return }
-        if Theme.reduceMotion { return select(.plan) }
+        if Theme.reduceMotion {
+            UIView.transition(with: view, duration: 0.15, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+                UIView.performWithoutAnimation { self.select(.plan) }
+            }
+            return
+        }
         let incoming: UIView = plan.view, reading: UIView = screens[Tab.bible.rawValue].view
         let width = view.bounds.width
         currentTab = .plan

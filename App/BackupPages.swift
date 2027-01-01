@@ -165,7 +165,9 @@ final class DifferPage: SheetPage {
             name.font = TextStyle.strong16.font(zoom)
             name.textColor = Theme.ink
             name.text = title
-            detail.setLines(text, .small, color: Theme.sub, zoom: zoom)
+            // "4곳"처럼 숫자와 단위 사이에서 줄이 끊기지 않게
+            detail.setLines(text.replacingOccurrences(of: "([0-9])([개곳])", with: "$1\u{2060}$2", options: .regularExpression),
+                            .small, color: Theme.sub, zoom: zoom)
             chevron.image = Icon.right.image(size: 13, color: .black, width: 2.8).withRenderingMode(.alwaysTemplate)
             chevron.tintColor = Theme.sub
             line.backgroundColor = Theme.line
@@ -222,8 +224,8 @@ final class DifferPage: SheetPage {
 
         let positions = [p.minePosition, p.backupPosition, p.mergedPosition]
         let counts = [p.mine, p.backup, p.merged]
-        // 알약이 없거나 권이 서로 다르면 권 이름을 같이 적는다
-        let named = zoom > 1 || Set(positions.map(\.book)).count > 1
+        // 시안은 숫자만 적는다. 권이 서로 다를 때만 숫자가 헷갈리지 않게 권 이름을 같이 적는다
+        let named = Set(positions.map(\.book)).count > 1
         let places = positions.map { position -> String in
             guard let last = position.last else { return "없음" }
             if last == Canon.chapters.last { return "모두" }
@@ -271,8 +273,8 @@ final class DifferPage: SheetPage {
 
     override func layoutBody(_ w: CGFloat) -> CGFloat {
         var y = lines(heading, .now, 32 + 18 * zoom, w - 40)
-        y = lines(guide, .text, y - TextStyle.now.line * zoom / 2 + TextStyle.text.line * zoom / 2, w - 40)
-        let top = y - TextStyle.text.line * zoom / 2 + 12
+        y = lines(guide, .text, y, w - 40)          // 시안: 제목 다음 줄 가운데가 설명 첫 줄의 가운데
+        let top = y + 12
         let pill: CGFloat = zoom > 1 ? 0 : 100
         let step = 40 * max(1, 0.9 * zoom)
         let first = 26 + 34 * zoom + pill + 12
