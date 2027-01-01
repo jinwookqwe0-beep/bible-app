@@ -6,6 +6,8 @@ final class BookList: UIView, UIScrollViewDelegate {
     var onChoose: ((ChapterRef) -> Void)?
     /// 멈춘 자리의 맨 위 권
     var onSettle: ((Int) -> Void)?
+    /// 위 끝 옅어짐의 진하기(0~1)
+    var onTopFade: ((Float) -> Void)?
     /// 아래에 가리는 높이: 목록이 이만큼 더 올라간다
     var inset: CGFloat = 74
 
@@ -210,6 +212,7 @@ final class BookList: UIView, UIScrollViewDelegate {
         let mine = generation
         moving = mine
         sticky.isHidden = true
+        tellTopFade()
         let height = CGFloat(pick.height(open: next))
         let done = { [weak self] in
             guard let self, mine == self.generation else { return }
@@ -253,6 +256,7 @@ final class BookList: UIView, UIScrollViewDelegate {
         let mine = generation
         moving = mine
         sticky.isHidden = true
+        tellTopFade()
         Motion.calm.run({ self.list.contentOffset.y = CGFloat(offset) }, done: { [weak self] _ in
             guard let self, mine == self.generation else { return }
             self.dropStaleGrids()
@@ -268,14 +272,24 @@ final class BookList: UIView, UIScrollViewDelegate {
         onSettle?(pick.book(at: offset + 1, open: openBook))
         guard let book = openBook, let y = pick.stuckY(open: openBook, offset: offset) else {
             sticky.isHidden = true
+            tellTopFade()
             return
         }
         if sticky.row?.book != book { sticky.show(BookRow(book: book, read: readCount(book))) }
         sticky.frame = CGRect(x: 0, y: CGFloat(y), width: bounds.width, height: CGFloat(pick.rowHeight) + 14)
         sticky.isHidden = false
+        tellTopFade()
     }
 
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { settle() }
+    /// 맨 위에서는 첫 줄을 가리지 않고, 붙는 이름이 보이면 그쪽이 옅어지므로 0
+    private func tellTopFade() {
+        onTopFade?(sticky.isHidden ? Float(min(1, max(0, list.contentOffset.y / 14))) : 0)
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        settle()
+        tellTopFade()       // 펼치거나 건너뛰는 중에는 settle이 바로 나간다
+    }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         buildRows()
@@ -325,7 +339,7 @@ final class BookList: UIView, UIScrollViewDelegate {
         for tile in grids.values.flatMap(\.tiles) + more {
             guard let c = tile.chapter, tile.isRead != isRead(c) else { continue }
             let read = isRead(c)
-            UIView.transition(with: tile, duration: Motion.calm.duration, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+            UIView.transition(with: tile, duration: Motion.calm.fade, options: [.transitionCrossDissolve, .allowUserInteraction]) {
                 tile.isRead = read
             }
         }

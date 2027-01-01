@@ -813,14 +813,18 @@ do {
 
     // 여는 자리(출애굽기, 요한계시록)
     check(layout(fresh("l-ex", through: c(1, 50))).openOffset(viewport: 564, scale: 1) == 0, "출애굽기는 창세기부터")
+    check(layout(fresh("l-st1")).stems.count == 66 && layout(fresh("l-st2", through: c(1, 50))).stems.count == 67, "다른 권의 선 수는 전과 같음")
     let rev = fresh("l-rev", through: c(66, 21))
     l = layout(rev)
     check(l.openOffset(viewport: 564, scale: 1) == l.tops[63], "요한계시록: 요한3서에서 열기")
+    b = l.blocks[0]
+    check(l.stems.allSatisfy { $0.y1 <= b.y + b.height }, "요한계시록 읽는 중: 칸 아래로 선 없음")
 
     // 1,189장을 다 읽은 그날과 다음 날
     read(rev, c(66, 22))
     l = layout(rev); b = l.blocks[0]
     check(b.done && b.title == "요한계시록 22장" && b.button == nil && b.height == PlanLayout.oneButtonTop(1) && l.total == 1189, "다 읽은 그날")
+    check(l.stems.allSatisfy { $0.y1 <= b.y + b.height }, "요한계시록 다 읽은 날: 칸 아래로 선 없음")
     set(hour: 12, day: 2)
     l = layout(rev)
     check(l.blocks.isEmpty && l.rows.count == 66 && l.openOffset(viewport: 564, scale: 1) == 0, "다음 날은 오늘 자리 없음")

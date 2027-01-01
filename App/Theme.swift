@@ -139,6 +139,9 @@ struct Motion {
     static let calm = Motion(duration: 0.34, bounce: 0)       // 차분
     static let sheet = Motion(duration: 0.5, bounce: 0)       // 기본 창
 
+    /// 옅게 바꾸는 시간. 동작 줄이기면 0.15초.
+    @MainActor var fade: TimeInterval { Theme.reduceMotion ? 0.15 : duration }
+
     /// 움직이는 중에 다시 부르면 지금 자리에서 새 목표로 이어 간다. 동작 줄이기면 0.15초 옅게.
     /// 방금 바꿔 놓은 값에서 시작해야 하면 fromCurrent를 끈다(켜 두면 화면의 옛 값에서 시작한다).
     @MainActor

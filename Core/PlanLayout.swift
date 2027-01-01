@@ -185,7 +185,7 @@ struct PlanLayout: Equatable {
                 y += 6
                 blocks.append(spec.make(y))
                 y += spec.height + 6
-                stem(y - 8, y + 2, tone)
+                if book < 66 { stem(y - 8, y + 2, tone) }     // 다음 권으로 잇는 선
             } else {
                 let h = Self.pillHeight(book)
                 rows.append(Row(book: book, y: y, height: h))

@@ -146,6 +146,8 @@
 6 shot  find-none      07-찾기-없음               find-none
 6 shot  find-mixed     -                      find-mixed
 6 shot  find-mid       -                      find-mid
+6 shot  find-mid-dark  -                      find-mid-dark  -theme dark
+6 shot  find-first     -                      find-first
 6 shot  find-mid-other -                      find-mid-other
 6 shot  find-early     -                      find-early
 6 shot  find-many      -                      find-many

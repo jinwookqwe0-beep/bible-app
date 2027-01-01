@@ -833,7 +833,7 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
 
     private func applySelection() {
         page.selected = selection.verses
-        page.redraw(fading: Theme.reduceMotion ? 0.15 : Motion.brisk.duration)
+        page.redraw(fading: Motion.brisk.fade)
         current.underline.update(page)
         if selection.isEmpty { return hideTray() }
 
@@ -1074,7 +1074,7 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
             let refs = memos.refs.filter { $0.book == chapter.book && $0.chapter == chapter.chapter }
             if halfReturn == nil { halfReturn = scroll.contentOffset.y }      // 돌아가는 중에 다시 눌러도 처음 자리를 지킨다
             page.selected = Set(refs.map(\.verse))
-            page.redraw(fading: Motion.brisk.duration)
+            page.redraw(fading: Motion.brisk.fade)
             current.underline.update(page)
             guard let first = refs.first, let p = page.point(ofVerse: first.verse) else { return }
             // point(ofVerse:)는 밑줄선 7pt 위
@@ -1083,7 +1083,7 @@ final class ReaderController: UIViewController, UIGestureRecognizerDelegate {
             Motion.calm.run { self.current.setOffset(y) }
         } else if let back = halfReturn {
             page.selected = selection.verses
-            page.redraw(fading: Motion.brisk.duration)
+            page.redraw(fading: Motion.brisk.fade)
             current.underline.update(page)
             Motion.calm.run({ self.current.setOffset(back) }, done: { _ in
                 guard !self.memo.isHalf else { return }      // 그사이 다시 본문 보기가 되었다

@@ -33,6 +33,8 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
     // 고르기 목록
     let books: BookList
     private let fade = CAGradientLayer()
+    private let topFade = CAGradientLayer()     // 목록의 위 끝
+    var topFadeOpacity: Float { topFade.opacity }
     // 시연이 보는 것
     var list: DragScroll { books.list }
     var rows: [BookRow] { books.rows }
@@ -133,6 +135,12 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
     private func makeLists() {
         books.onChoose = { [weak self] in self?.choose($0) }
         books.onSettle = { [weak self] in self?.segments.select($0 >= 40 ? 1 : 0, notify: false) }
+        books.onTopFade = { [weak self] opacity in
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)      // 손가락을 늦게 따라오지 않게
+            self?.topFade.opacity = opacity
+            CATransaction.commit()
+        }
         insertSubview(books, at: 0)
 
         table.isHidden = true
@@ -154,12 +162,15 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
             table.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
         ])
         layer.addSublayer(fade)
+        topFade.opacity = 0
+        layer.addSublayer(topFade)
     }
 
     private func colors() {
         let bg = Theme.bg.resolvedColor(with: traitCollection)
         fade.colors = [bg.withAlphaComponent(0).cgColor, bg.cgColor, bg.cgColor]
         fade.locations = [0, NSNumber(value: 46.0 / 74), 1]
+        topFade.colors = [bg.cgColor, bg.withAlphaComponent(0).cgColor]
     }
 
     override func layoutSubviews() {
@@ -195,8 +206,10 @@ final class FindView: UIView, UITextFieldDelegate, UIScrollViewDelegate, UITable
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         fade.frame = CGRect(x: 0, y: bounds.height - 74, width: w, height: 74)
+        topFade.frame = CGRect(x: 0, y: top, width: w, height: 14)
         CATransaction.commit()
         fade.isHidden = !table.isHidden
+        topFade.isHidden = !table.isHidden
         let start = CFAbsoluteTimeGetCurrent()
         if books.arrange() { buildNote += String(format: ", 놓기 %.0f", (CFAbsoluteTimeGetCurrent() - start) * 1000) }
     }

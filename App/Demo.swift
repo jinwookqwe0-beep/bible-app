@@ -978,6 +978,11 @@ final class Demo {
             check(find.openBook == 8 && topBooks(find, 8), "여는 자리 \(find.openBook ?? 0) \(rowY(find, 6))")
             check(find.recentButtons.map { $0.attributedTitle(for: .normal)?.string ?? "" } == ["시편 23편", "요한복음 3장", "잠언 3장"], "최근")
             check(find.grids[8]?.tile(1)?.isHere == true, "지금 장 테두리")
+        case "find-first":
+            guard let find = await openFind() else { return }
+            find.list.contentOffset.y = 0
+            await wait(1)
+            check(find.list.contentOffset.y == 0 && find.topFadeOpacity == 0, "맨 위의 옅어짐 \(find.topFadeOpacity)")
         case "find-long":
             guard let find = await openFind(through: ChapterRef(19, 61), at: ChapterRef(19, 62)) else { return }
             await wait(0.5)
@@ -1072,10 +1077,10 @@ final class Demo {
             }
             check(strayed.isEmpty, "속이 날아오는 줄 \(strayed.map(\.book))")
             await wait(1)
-        case "find-mid", "find-mid-other":
+        case "find-mid", "find-mid-dark", "find-mid-other":
             // 펼치는 중(0.1초 뒤)에 움직이고 있는 다른 권 줄을 누름. 손 떼는 판정은 release를 지난다.
             // find-mid는 접히던 룻기(8), find-mid-other는 접혀 있던 사사기(7)
-            let second = scene == "find-mid" ? 8 : 7
+            let second = scene == "find-mid-other" ? 7 : 8
             guard let find = await openFind() else { return }
             tap(find, row: 9)
             await wait(0.1)
@@ -1094,6 +1099,7 @@ final class Demo {
             notes.append(String(format: "펼치는 중에 누른 줄 흔들림 최대 %.2fpt", worst))
             check(find.openBook == second && worst <= 1, "둘째 권 \(find.openBook ?? 0), 흔들림 \(worst)pt")
             await wait(0.6)
+            if second == 8 { check(find.topFadeOpacity == 1, "위 끝 옅어짐 \(find.topFadeOpacity)") }
         case "find-sheet-video":
             await wait(1)
             guard let find = await openFind() else { return }
