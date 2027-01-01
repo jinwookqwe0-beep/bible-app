@@ -1349,7 +1349,7 @@ final class Demo {
         default:
             check(false, "모르는 장면 \(scene)")
         }
-        if scene != "memos-paint" && scene != "memos-idle" { check(model.store?.records.reads == reads, "읽음이 바뀜") }
+        if scene != "memos-idle" { check(model.store?.records.reads == reads, "읽음이 바뀜") }
         await wait(0.6)
     }
 
