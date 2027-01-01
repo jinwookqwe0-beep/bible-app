@@ -706,7 +706,7 @@ final class Demo {
             checkToday("오늘", "사사기", "21장 읽기")
             check(root.plan.todayBlocks.count == 2 && root.plan.todayBlocks.last?.headingText == "오늘 이어서", "두 권")
             root.plan.scrollTo(book: 6)
-        case "home-one", "home-one-dark", "home-one-big", "missing-home":
+        case "home-one", "home-one-dark", "home-one-big", "missing-home", "home-idle":
             await planRecords(perDay: 1, through: ChapterRef(1, 11))
             checkToday("오늘", "창세기 12장", "12장 읽기")
             check(root.plan.countText == "11장 읽음" && root.plan.offset < 1, "\(root.plan.countText) \(root.plan.offset)")

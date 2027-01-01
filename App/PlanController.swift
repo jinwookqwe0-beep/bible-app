@@ -12,7 +12,7 @@ final class PlanController: UIViewController {
     private let content = UIView()
     private let headBack = UIView()
     private let topFade = CAGradientLayer(), bottomFade = CAGradientLayer()
-    private var title = UILabel(), readCount = UILabel(), total = UILabel()
+    private var titleLabel = UILabel(), readCount = UILabel(), total = UILabel()
     private let gear = RoundButton(.gear, label: "설정", iconSize: 20)
     private var tracks: [(back: UIView, fill: UIView)] = []
 
@@ -66,13 +66,13 @@ final class PlanController: UIViewController {
     }
 
     private func makeHeadLabels() {
-        [title, readCount, total].forEach { $0.removeFromSuperview() }
+        [titleLabel, readCount, total].forEach { $0.removeFromSuperview() }
         let z = Theme.scale
-        title = TextStyle.big.label("통독", color: Theme.ink, zoom: z)
-        title.accessibilityTraits = .header
+        titleLabel = TextStyle.big.label("통독", color: Theme.ink, zoom: z)
+        titleLabel.accessibilityTraits = .header
         readCount = TextStyle.small.label(color: Theme.ink, zoom: z)
         total = TextStyle.small.label("전체 \(PlanLayout.number(Canon.chapters.count))장", color: Theme.sub, zoom: z)
-        [title, readCount, total].forEach(view.addSubview)
+        [titleLabel, readCount, total].forEach(view.addSubview)
         fillCount()
     }
 
@@ -103,8 +103,8 @@ final class PlanController: UIViewController {
 
     private func layoutHeadLabels() {
         let width = view.bounds.width, safe = view.safeAreaInsets.top
-        [title, readCount, total].forEach { $0.sizeToFit() }
-        title.center = CGPoint(x: 20 + title.bounds.width / 2, y: safe + 22)
+        [titleLabel, readCount, total].forEach { $0.sizeToFit() }
+        titleLabel.center = CGPoint(x: 20 + titleLabel.bounds.width / 2, y: safe + 22)
         readCount.center = CGPoint(x: 20 + readCount.bounds.width / 2, y: safe + 82)
         total.center = CGPoint(x: width - 20 - total.bounds.width / 2, y: safe + 82)
         let room = Double(width) - 40 - 27
@@ -447,7 +447,7 @@ final class PlanBlock: UIView {
         if let b = block.button {
             swap(buttonTitle, to: b.title, animated: animated)
             button?.accessibilityLabel = b.title
-            let colors = { self.button?.backgroundColor = b.quiet ? Theme.pale : Theme.fill }
+            let colors = { () -> Void in self.button?.backgroundColor = b.quiet ? Theme.pale : Theme.fill }
             if animated { Motion.calm.run(colors) } else { colors() }
             buttonTitle.textColor = b.quiet ? Theme.ink : Theme.onFill
         }

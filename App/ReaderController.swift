@@ -240,7 +240,7 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
                 finishTurn()
                 rebuild()
             }
-            place()
+            showWanted()
             return
         }
         model.lastPlace = chapter
@@ -258,7 +258,7 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
     }
 
     /// 기다리는 절이 있고 그 장이 놓여 있으면 그 자리로
-    private func place() {
+    private func showWanted() {
         guard let verse = wanted, current.chapter == chapter, let p = page.point(ofVerse: verse) else { return }
         wanted = nil
         current.setOffset(clamped(p.y - view.safeAreaInsets.top - 100))
@@ -360,7 +360,7 @@ final class ReaderController: UIViewController, UIDocumentPickerDelegate, UIGest
             }
         }
         if track == nil { head.show(info(chapter)) }
-        place()
+        showWanted()
         // 지금 장을 먼저 보이고 옆 장은 다음 차례에
         DispatchQueue.main.async { [weak self] in self?.loadNeighbors(again: true) }
     }

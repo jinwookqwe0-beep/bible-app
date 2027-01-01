@@ -90,6 +90,26 @@ final class UITests: XCTestCase {
         shot("ui-undo")
     }
 
+    /// 통독 단추 → 읽음 → 통독으로 돌아와 다음 장
+    func testPlanReadAndReturn() {
+        let app = launch(["-demo", "home-idle"])
+        let start = app.buttons["12장 읽기"]
+        XCTAssertTrue(start.waitForExistence(timeout: 90), "오늘 자리가 안 뜸")
+        sleep(3)
+        start.tap()
+        XCTAssertTrue(chapter(app, "창세기 12장").waitForExistence(timeout: 10), "12장이 안 열림")
+        sleep(1)
+        let done = app.buttons["12장 읽음"], next = app.buttons["이어서 13장 읽기"]
+        swipeUp(app, until: done)
+        done.tap()
+        XCTAssertTrue(next.waitForExistence(timeout: 10), "통독으로 안 돌아옴")
+        XCTAssertTrue(app.staticTexts["오늘 다 읽었어요"].waitForExistence(timeout: 10), "다 읽음 글이 안 뜸")
+        sleep(1)
+        shot("ui-plan-done")
+        next.tap()
+        XCTAssertTrue(chapter(app, "창세기 13장").waitForExistence(timeout: 10), "13장이 안 열림")
+    }
+
     func testTextSizeStays() {
         var app = launch(["-demo", "idle", "-store", "ui-size"])
         XCTAssertTrue(chapter(app, "룻기 1장").waitForExistence(timeout: 90), "본문이 안 뜸")
